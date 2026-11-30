@@ -386,7 +386,7 @@
 /* 3. Dinámica del Menú Desplegable (Dropdown Full-Width) */
 /* Al gatillar .is-expanded (clic en el logo), se despliega la cortina */
 #nav-wrapper.is-expanded #nav-dropdown {
-    max-height: 400px; /* Altura suficiente para albergar los enlaces */
+    max-height: 520px; /* Altura suficiente para albergar los enlaces */
     opacity: 1;
 }
 

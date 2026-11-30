@@ -1,0 +1,672 @@
+// Ruta: functions/api/ranking.js
+// Que es: API REST para gestionar el Top 100 de canciones de cada edicion.
+// Responsabilidades:
+// 1. Servir el listado del Top 100 ocultando conteos mientras la votacion siga abierta (UTC-4).
+// 2. Registrar votos atomicos (1 a 10 canciones, 1 vez por usuario y edicion) con Turnstile y devolver snapshot unico.
+// 3. Proveer endpoints de administracion: extraccion de metadata, CRUD de canciones, fecha de cierre y auditoria IP.
+
+import { getDB } from '../_shared/db.js';
+import { extractMetadata } from '../_shared/metadata.js';
+
+const DEFAULT_SLUG = 'top-100-2026';
+const MAX_SONGS_PER_EDITION = 100;
+
+function jsonResponse(payload, status = 200) {
+    return new Response(JSON.stringify(payload), {
+        status,
+        headers: {
+            'Content-Type': 'application/json',
+            'Cache-Control': 'no-store'
+        }
+    });
+}
+
+function generarHuella(titulo, artista) {
+    const raw = `${titulo} ${artista}`.toLowerCase();
+    const sinParentesis = raw.replace(/\[.*?\]|\(.*?\)/g, '');
+    const sinBasura = sinParentesis.replace(/\b(official video|video oficial|oficial|official|remix|feat\.?|ft\.?|lyric|topic|vevo)\b/g, '');
+    return sinBasura
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]/g, '');
+}
+
+function detectPlatformFromUrl(url) {
+    if (!url || typeof url !== 'string') return null;
+    const lower = url.trim().toLowerCase();
+    if (lower.includes('music.youtube.com')) return 'ytmusic';
+    if (lower.includes('youtube.com') || lower.includes('youtu.be')) return 'youtube';
+    if (lower.includes('spotify.com')) return 'spotify';
+    return null;
+}
+
+function validateTrackUrl(url, expectedPlatform = null) {
+    if (!url) return null;
+    const clean = String(url).trim();
+    if (!clean) return null;
+
+    let parsed;
+    try {
+        parsed = new URL(clean);
+    } catch {
+        throw new Error('Formato de URL invalido.');
+    }
+
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+        throw new Error('La URL debe usar protocolo HTTP o HTTPS.');
+    }
+
+    const detected = detectPlatformFromUrl(clean);
+    if (!detected) {
+        throw new Error('Solo se permiten enlaces de YouTube, YouTube Music o Spotify.');
+    }
+
+    if (expectedPlatform && detected !== expectedPlatform) {
+        throw new Error(`El enlace no corresponde a la plataforma ${expectedPlatform}.`);
+    }
+
+    const lower = clean.toLowerCase();
+    if (detected === 'spotify' && !lower.includes('/track/')) {
+        throw new Error('El enlace de Spotify debe apuntar a una cancion individual (/track/).');
+    }
+    if ((detected === 'youtube' || detected === 'ytmusic') && (lower.includes('list=') || lower.includes('/playlist'))) {
+        throw new Error('El enlace de YouTube no puede ser una playlist.');
+    }
+
+    return clean;
+}
+
+function isVotingClosed(edition) {
+    const closeMs = Date.parse(edition.fecha_cierre_utc);
+    if (Number.isNaN(closeMs)) return true;
+    return Date.now() >= closeMs;
+}
+
+async function getEdition(db, slug) {
+    const targetSlug = (slug || DEFAULT_SLUG).trim();
+    return await db.prepare(`
+        SELECT id, slug, titulo, fecha_cierre_utc, max_votos, activo
+        FROM ranking_ediciones
+        WHERE slug = ?
+        LIMIT 1
+    `).bind(targetSlug).first();
+}
+
+async function hashIp(ip, salt) {
+    if (!ip) return null;
+    const encoder = new TextEncoder();
+    const data = encoder.encode(`${salt || 'djtimbao-default-salt'}:${ip}`);
+    const hashBuffer = await crypto.subtle.digest('SHA-256', data);
+    return Array.from(new Uint8Array(hashBuffer))
+        .map(b => b.toString(16).padStart(2, '0'))
+        .join('');
+}
+
+async function verifyTurnstile(token, ip, env) {
+    const secret = env.TURNSTILE_SECRET_KEY;
+    if (!secret) {
+        throw new Error('Falta configurar TURNSTILE_SECRET_KEY en el servidor.');
+    }
+    if (!token || typeof token !== 'string') {
+        return false;
+    }
+
+    const formData = new FormData();
+    formData.append('secret', secret);
+    formData.append('response', token);
+    if (ip) formData.append('remoteip', ip);
+
+    const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+        method: 'POST',
+        body: formData
+    });
+
+    if (!res.ok) return false;
+    const outcome = await res.json();
+    return outcome.success === true;
+}
+
+// ============================================================================
+// GET /api/ranking
+// ============================================================================
+export async function onRequestGet(context) {
+    try {
+        const { request, env, data } = context;
+        const db = getDB(env);
+        const url = new URL(request.url);
+        const slug = url.searchParams.get('slug') || DEFAULT_SLUG;
+        const mode = url.searchParams.get('mode') || 'public';
+
+        const edition = await getEdition(db, slug);
+        if (!edition) {
+            return jsonResponse({ success: false, error: 'Edicion de ranking no encontrada.' }, 404);
+        }
+
+        const closed = isVotingClosed(edition);
+        const serverNowUtc = new Date().toISOString();
+
+        // Vista privada de administracion (con conteos reales y auditoria IP)
+        if (mode === 'admin') {
+            if (!data.user || !data.user.isAdmin) {
+                return jsonResponse({ success: false, error: 'Acceso denegado.' }, 403);
+            }
+
+            const [songsRes, statsRes, anomaliesRes] = await Promise.all([
+                db.prepare(`
+                    SELECT id, titulo, artista, miniatura, plataforma_principal, url_principal,
+                           url_youtube, url_ytmusic, url_spotify, votos_count, fecha_creacion
+                    FROM ranking_canciones
+                    WHERE edicion_id = ?
+                    ORDER BY votos_count DESC, id ASC
+                `).bind(edition.id).all(),
+                db.prepare(`
+                    SELECT COUNT(*) AS total_participantes, COALESCE(SUM(total_votos), 0) AS total_votos
+                    FROM ranking_participantes
+                    WHERE edicion_id = ?
+                `).bind(edition.id).first(),
+                db.prepare(`
+                    SELECT ip_hash, COUNT(*) AS cuentas_misma_ip,
+                           MIN(fecha_voto) AS primer_voto, MAX(fecha_voto) AS ultimo_voto
+                    FROM ranking_participantes
+                    WHERE edicion_id = ? AND ip_hash IS NOT NULL
+                    GROUP BY ip_hash
+                    HAVING COUNT(*) >= 3
+                    ORDER BY cuentas_misma_ip DESC
+                    LIMIT 20
+                `).bind(edition.id).all()
+            ]);
+
+            const songs = (songsRes.results || []).map((row, index) => ({
+                ...row,
+                posicion: index + 1
+            }));
+
+            return jsonResponse({
+                success: true,
+                isAdmin: true,
+                serverNowUtc,
+                edition: { ...edition, closed },
+                stats: {
+                    totalCanciones: songs.length,
+                    totalParticipantes: statsRes?.total_participantes || 0,
+                    totalVotos: statsRes?.total_votos || 0
+                },
+                anomalies: anomaliesRes.results || [],
+                songs
+            });
+        }
+
+        // Estado del usuario autenticado (si existe sesion)
+        let hasVoted = false;
+        let votedSongIds = [];
+
+        if (data.user) {
+            const participant = await db.prepare(`
+                SELECT total_votos, fecha_voto
+                FROM ranking_participantes
+                WHERE edicion_id = ? AND usuario_id = ?
+                LIMIT 1
+            `).bind(edition.id, data.user.google_id).first();
+
+            if (participant) {
+                hasVoted = true;
+                const userVotes = await db.prepare(`
+                    SELECT cancion_id
+                    FROM ranking_votos
+                    WHERE edicion_id = ? AND usuario_id = ?
+                `).bind(edition.id, data.user.google_id).all();
+
+                votedSongIds = (userVotes.results || []).map(v => v.cancion_id);
+            }
+        }
+
+        // Mientras la votacion esta abierta: nunca devolver votos_count ni orden por votos
+        if (!closed) {
+            const songsRes = await db.prepare(`
+                SELECT id, titulo, artista, miniatura, plataforma_principal, url_principal,
+                       url_youtube, url_ytmusic, url_spotify
+                FROM ranking_canciones
+                WHERE edicion_id = ?
+                ORDER BY LOWER(titulo) ASC, id ASC
+            `).bind(edition.id).all();
+
+            return jsonResponse({
+                success: true,
+                serverNowUtc,
+                edition: {
+                    id: edition.id,
+                    slug: edition.slug,
+                    titulo: edition.titulo,
+                    fecha_cierre_utc: edition.fecha_cierre_utc,
+                    max_votos: edition.max_votos,
+                    closed: false
+                },
+                userState: {
+                    authenticated: Boolean(data.user),
+                    nombre: data.user ? data.user.nombre : null,
+                    hasVoted,
+                    votedSongIds
+                },
+                totalParticipantes: null,
+                songs: songsRes.results || []
+            });
+        }
+
+        // Votacion cerrada: resultados oficiales auto-ordenados
+        const [songsRes, statsRes] = await Promise.all([
+            db.prepare(`
+                SELECT id, titulo, artista, miniatura, plataforma_principal, url_principal,
+                       url_youtube, url_ytmusic, url_spotify, votos_count
+                FROM ranking_canciones
+                WHERE edicion_id = ?
+                ORDER BY votos_count DESC, id ASC
+            `).bind(edition.id).all(),
+            db.prepare(`
+                SELECT COUNT(*) AS total_participantes
+                FROM ranking_participantes
+                WHERE edicion_id = ?
+            `).bind(edition.id).first()
+        ]);
+
+        const songs = (songsRes.results || []).map((row, index) => ({
+            ...row,
+            posicion: index + 1
+        }));
+
+        return jsonResponse({
+            success: true,
+            serverNowUtc,
+            edition: {
+                id: edition.id,
+                slug: edition.slug,
+                titulo: edition.titulo,
+                fecha_cierre_utc: edition.fecha_cierre_utc,
+                max_votos: edition.max_votos,
+                closed: true
+            },
+            userState: {
+                authenticated: Boolean(data.user),
+                nombre: data.user ? data.user.nombre : null,
+                hasVoted,
+                votedSongIds
+            },
+            totalParticipantes: statsRes?.total_participantes || 0,
+            songs
+        });
+    } catch (error) {
+        console.error('[RANKING GET ERROR]', error.message);
+        return jsonResponse({ success: false, error: 'Error consultando el ranking.' }, 500);
+    }
+}
+
+// ============================================================================
+// POST /api/ranking (vote | extract | create_song)
+// ============================================================================
+export async function onRequestPost(context) {
+    try {
+        const { request, env, data } = context;
+        const db = getDB(env);
+        const body = await request.json();
+        const action = body?.action;
+
+        if (!action) {
+            return jsonResponse({ success: false, error: 'Accion requerida.' }, 400);
+        }
+
+        // --------------------------------------------------------------------
+        // ACCION 1: VOTAR (Publico autenticado, 1 vez por edicion, 1 a 10 temas)
+        // --------------------------------------------------------------------
+        if (action === 'vote') {
+            if (!data.user) {
+                return jsonResponse({ success: false, error: 'Debes iniciar sesion con Google para emitir tu voto.' }, 401);
+            }
+
+            const edition = await getEdition(db, body.slug);
+            if (!edition) {
+                return jsonResponse({ success: false, error: 'Edicion no encontrada.' }, 404);
+            }
+
+            if (isVotingClosed(edition)) {
+                return jsonResponse({ success: false, error: 'La votacion ya cerro. No se aceptan mas votos.' }, 403);
+            }
+
+            // Validacion Turnstile
+            const clientIp = request.headers.get('CF-Connecting-IP') || '';
+            const turnstileOk = await verifyTurnstile(body.turnstileToken, clientIp, env);
+            if (!turnstileOk) {
+                return jsonResponse({ success: false, error: 'Verificacion de seguridad fallida. Intenta nuevamente.' }, 400);
+            }
+
+            // Validacion estricta de boleta (1 a max_votos IDs unicos)
+            if (!Array.isArray(body.songIds)) {
+                return jsonResponse({ success: false, error: 'Formato de boleta invalido.' }, 400);
+            }
+
+            const parsedIds = body.songIds.map(id => Number(id));
+            if (parsedIds.some(id => !Number.isInteger(id) || id <= 0)) {
+                return jsonResponse({ success: false, error: 'IDs de canciones invalidos.' }, 400);
+            }
+
+            const uniqueIds = [...new Set(parsedIds)];
+            if (uniqueIds.length !== parsedIds.length) {
+                return jsonResponse({ success: false, error: 'No puedes seleccionar la misma cancion mas de una vez.' }, 400);
+            }
+
+            if (uniqueIds.length < 1 || uniqueIds.length > edition.max_votos) {
+                return jsonResponse({
+                    success: false,
+                    error: `Debes elegir entre 1 y ${edition.max_votos} canciones.`
+                }, 400);
+            }
+
+            // Pre-chequeo rapido de participacion previa
+            const alreadyVoted = await db.prepare(`
+                SELECT 1 FROM ranking_participantes
+                WHERE edicion_id = ? AND usuario_id = ?
+                LIMIT 1
+            `).bind(edition.id, data.user.google_id).first();
+
+            if (alreadyVoted) {
+                return jsonResponse({ success: false, error: 'Ya registraste tu voto en esta edicion.' }, 409);
+            }
+
+            // Verificar que todas las canciones existan en esta edicion
+            const placeholders = uniqueIds.map(() => '?').join(',');
+            const validSongsRes = await db.prepare(`
+                SELECT id FROM ranking_canciones
+                WHERE edicion_id = ? AND id IN (${placeholders})
+            `).bind(edition.id, ...uniqueIds).all();
+
+            if ((validSongsRes.results || []).length !== uniqueIds.length) {
+                return jsonResponse({ success: false, error: 'Una o mas canciones seleccionadas no son validas.' }, 400);
+            }
+
+            const ipHash = await hashIp(clientIp, env.IP_HASH_SALT);
+
+            // Escritura atomica en bloque (el PK de ranking_participantes frena race conditions)
+            const statements = [
+                db.prepare(`
+                    INSERT INTO ranking_participantes (edicion_id, usuario_id, total_votos, ip_hash)
+                    VALUES (?, ?, ?, ?)
+                `).bind(edition.id, data.user.google_id, uniqueIds.length, ipHash)
+            ];
+
+            for (const songId of uniqueIds) {
+                statements.push(
+                    db.prepare(`
+                        INSERT INTO ranking_votos (edicion_id, usuario_id, cancion_id)
+                        VALUES (?, ?, ?)
+                    `).bind(edition.id, data.user.google_id, songId)
+                );
+                statements.push(
+                    db.prepare(`
+                        UPDATE ranking_canciones
+                        SET votos_count = votos_count + 1
+                        WHERE id = ? AND edicion_id = ?
+                    `).bind(songId, edition.id)
+                );
+            }
+
+            try {
+                await db.batch(statements);
+            } catch (batchErr) {
+                if (String(batchErr.message).toLowerCase().includes('unique') || String(batchErr.message).toLowerCase().includes('constraint')) {
+                    return jsonResponse({ success: false, error: 'Ya registraste tu voto en esta edicion.' }, 409);
+                }
+                throw batchErr;
+            }
+
+            // Snapshot unico post-voto (solo se entrega en esta respuesta)
+            const [snapshotRes, statsRes] = await Promise.all([
+                db.prepare(`
+                    SELECT id, titulo, artista, miniatura, plataforma_principal, url_principal, votos_count
+                    FROM ranking_canciones
+                    WHERE edicion_id = ?
+                    ORDER BY votos_count DESC, id ASC
+                `).bind(edition.id).all(),
+                db.prepare(`
+                    SELECT COUNT(*) AS total_participantes
+                    FROM ranking_participantes
+                    WHERE edicion_id = ?
+                `).bind(edition.id).first()
+            ]);
+
+            const votedSet = new Set(uniqueIds);
+            const snapshot = (snapshotRes.results || []).map((row, index) => ({
+                ...row,
+                posicion: index + 1,
+                votadaPorTi: votedSet.has(row.id)
+            }));
+
+            return jsonResponse({
+                success: true,
+                message: 'Voto registrado correctamente.',
+                votedSongIds: uniqueIds,
+                totalParticipantes: statsRes?.total_participantes || 1,
+                snapshot
+            }, 201);
+        }
+
+        // --------------------------------------------------------------------
+        // ACCIONES SOLO ADMIN
+        // --------------------------------------------------------------------
+        if (!data.user || !data.user.isAdmin) {
+            return jsonResponse({ success: false, error: 'Acceso denegado.' }, 403);
+        }
+
+        // ACCION 2: AUTOCOMPLETAR METADATA DESDE LINK
+        if (action === 'extract') {
+            const cleanUrl = validateTrackUrl(body.url);
+            const meta = await extractMetadata(cleanUrl);
+            const platform = detectPlatformFromUrl(cleanUrl) || meta.plataforma;
+
+            return jsonResponse({
+                success: true,
+                metadata: {
+                    titulo: meta.titulo,
+                    artista: meta.artista,
+                    miniatura: meta.miniatura,
+                    plataforma_principal: platform,
+                    url_principal: cleanUrl,
+                    huella_unica: meta.huella_unica
+                }
+            });
+        }
+
+        // ACCION 3: CREAR CANCION EN EL RANKING
+        if (action === 'create_song') {
+            const edition = await getEdition(db, body.slug);
+            if (!edition) {
+                return jsonResponse({ success: false, error: 'Edicion no encontrada.' }, 404);
+            }
+
+            const countRow = await db.prepare(`
+                SELECT COUNT(*) AS total FROM ranking_canciones WHERE edicion_id = ?
+            `).bind(edition.id).first();
+
+            if ((countRow?.total || 0) >= MAX_SONGS_PER_EDITION) {
+                return jsonResponse({
+                    success: false,
+                    error: `Esta edicion ya alcanzo el limite de ${MAX_SONGS_PER_EDITION} canciones.`
+                }, 400);
+            }
+
+            const titulo = String(body.titulo || '').trim();
+            const artista = String(body.artista || 'Desconocido').trim() || 'Desconocido';
+            if (!titulo) {
+                return jsonResponse({ success: false, error: 'El titulo es obligatorio.' }, 400);
+            }
+
+            const urlPrincipal = validateTrackUrl(body.url_principal);
+            const plataformaPrincipal = detectPlatformFromUrl(urlPrincipal);
+
+            let urlYoutube = validateTrackUrl(body.url_youtube, 'youtube');
+            let urlYtmusic = validateTrackUrl(body.url_ytmusic, 'ytmusic');
+            let urlSpotify = validateTrackUrl(body.url_spotify, 'spotify');
+
+            if (plataformaPrincipal === 'youtube' && !urlYoutube) urlYoutube = urlPrincipal;
+            if (plataformaPrincipal === 'ytmusic' && !urlYtmusic) urlYtmusic = urlPrincipal;
+            if (plataformaPrincipal === 'spotify' && !urlSpotify) urlSpotify = urlPrincipal;
+
+            const miniatura = body.miniatura ? String(body.miniatura).trim() : null;
+            const huella = generarHuella(titulo, artista);
+
+            if (!huella) {
+                return jsonResponse({ success: false, error: 'Titulo o artista invalido para generar identificador.' }, 400);
+            }
+
+            try {
+                const insertRes = await db.prepare(`
+                    INSERT INTO ranking_canciones (
+                        edicion_id, titulo, artista, miniatura,
+                        plataforma_principal, url_principal,
+                        url_youtube, url_ytmusic, url_spotify, huella_unica
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                `).bind(
+                    edition.id, titulo, artista, miniatura,
+                    plataformaPrincipal, urlPrincipal,
+                    urlYoutube, urlYtmusic, urlSpotify, huella
+                ).run();
+
+                return jsonResponse({
+                    success: true,
+                    id: insertRes.meta?.last_row_id || null
+                }, 201);
+            } catch (err) {
+                if (String(err.message).toLowerCase().includes('unique')) {
+                    return jsonResponse({ success: false, error: 'Esta cancion ya esta cargada en el ranking.' }, 409);
+                }
+                throw err;
+            }
+        }
+
+        return jsonResponse({ success: false, error: 'Accion no reconocida.' }, 400);
+    } catch (error) {
+        console.error('[RANKING POST ERROR]', error.message);
+        return jsonResponse({ success: false, error: error.message || 'Error procesando la solicitud.' }, 400);
+    }
+}
+
+// ============================================================================
+// PUT /api/ranking (update_song | update_edition - Solo Admin)
+// ============================================================================
+export async function onRequestPut(context) {
+    try {
+        const { request, env, data } = context;
+        if (!data.user || !data.user.isAdmin) {
+            return jsonResponse({ success: false, error: 'Acceso denegado.' }, 403);
+        }
+
+        const db = getDB(env);
+        const body = await request.json();
+        const action = body?.action;
+
+        if (action === 'update_edition') {
+            const edition = await getEdition(db, body.slug);
+            if (!edition) {
+                return jsonResponse({ success: false, error: 'Edicion no encontrada.' }, 404);
+            }
+
+            const titulo = String(body.titulo || edition.titulo).trim();
+            const fechaCierreUtc = String(body.fecha_cierre_utc || '').trim();
+            const maxVotos = Number(body.max_votos ?? edition.max_votos);
+
+            if (!fechaCierreUtc || Number.isNaN(Date.parse(fechaCierreUtc))) {
+                return jsonResponse({ success: false, error: 'Fecha de cierre UTC invalida.' }, 400);
+            }
+            if (!Number.isInteger(maxVotos) || maxVotos < 1 || maxVotos > 10) {
+                return jsonResponse({ success: false, error: 'El maximo de votos debe estar entre 1 y 10.' }, 400);
+            }
+
+            const isoUtc = new Date(fechaCierreUtc).toISOString();
+            await db.prepare(`
+                UPDATE ranking_ediciones
+                SET titulo = ?, fecha_cierre_utc = ?, max_votos = ?
+                WHERE id = ?
+            `).bind(titulo, isoUtc, maxVotos, edition.id).run();
+
+            return jsonResponse({ success: true, fecha_cierre_utc: isoUtc });
+        }
+
+        if (action === 'update_song') {
+            const id = Number(body.id);
+            if (!Number.isInteger(id) || id <= 0) {
+                return jsonResponse({ success: false, error: 'ID de cancion invalido.' }, 400);
+            }
+
+            const titulo = String(body.titulo || '').trim();
+            const artista = String(body.artista || 'Desconocido').trim() || 'Desconocido';
+            if (!titulo) {
+                return jsonResponse({ success: false, error: 'El titulo es obligatorio.' }, 400);
+            }
+
+            const urlPrincipal = validateTrackUrl(body.url_principal);
+            const plataformaPrincipal = detectPlatformFromUrl(urlPrincipal);
+            let urlYoutube = validateTrackUrl(body.url_youtube, 'youtube');
+            let urlYtmusic = validateTrackUrl(body.url_ytmusic, 'ytmusic');
+            let urlSpotify = validateTrackUrl(body.url_spotify, 'spotify');
+
+            if (plataformaPrincipal === 'youtube' && !urlYoutube) urlYoutube = urlPrincipal;
+            if (plataformaPrincipal === 'ytmusic' && !urlYtmusic) urlYtmusic = urlPrincipal;
+            if (plataformaPrincipal === 'spotify' && !urlSpotify) urlSpotify = urlPrincipal;
+
+            const miniatura = body.miniatura ? String(body.miniatura).trim() : null;
+            const huella = generarHuella(titulo, artista);
+
+            try {
+                await db.prepare(`
+                    UPDATE ranking_canciones
+                    SET titulo = ?, artista = ?, miniatura = ?,
+                        plataforma_principal = ?, url_principal = ?,
+                        url_youtube = ?, url_ytmusic = ?, url_spotify = ?,
+                        huella_unica = ?
+                    WHERE id = ?
+                `).bind(
+                    titulo, artista, miniatura,
+                    plataformaPrincipal, urlPrincipal,
+                    urlYoutube, urlYtmusic, urlSpotify,
+                    huella, id
+                ).run();
+
+                return jsonResponse({ success: true });
+            } catch (err) {
+                if (String(err.message).toLowerCase().includes('unique')) {
+                    return jsonResponse({ success: false, error: 'Ya existe otra cancion igual en esta edicion.' }, 409);
+                }
+                throw err;
+            }
+        }
+
+        return jsonResponse({ success: false, error: 'Accion no reconocida.' }, 400);
+    } catch (error) {
+        console.error('[RANKING PUT ERROR]', error.message);
+        return jsonResponse({ success: false, error: error.message || 'Error actualizando.' }, 400);
+    }
+}
+
+// ============================================================================
+// DELETE /api/ranking (Solo Admin)
+// ============================================================================
+export async function onRequestDelete(context) {
+    try {
+        const { request, env, data } = context;
+        if (!data.user || !data.user.isAdmin) {
+            return jsonResponse({ success: false, error: 'Acceso denegado.' }, 403);
+        }
+
+        const db = getDB(env);
+        const body = await request.json();
+        const id = Number(body?.id);
+
+        if (!Number.isInteger(id) || id <= 0) {
+            return jsonResponse({ success: false, error: 'ID de cancion invalido.' }, 400);
+        }
+
+        await db.prepare(`DELETE FROM ranking_canciones WHERE id = ?`).bind(id).run();
+        return jsonResponse({ success: true });
+    } catch (error) {
+        console.error('[RANKING DELETE ERROR]', error.message);
+        return jsonResponse({ success: false, error: 'Error eliminando la cancion.' }, 500);
+    }
+}

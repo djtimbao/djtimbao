@@ -63,6 +63,7 @@
         <div class="flex p-4 gap-2">
             <button id="tab-pedidos" class="flex-1 py-3 text-xs font-black uppercase tracking-wider rounded-lg bg-[#e3bb3e] text-black transition-all">Pedidos Live</button>
             <button id="tab-eventos" class="flex-1 py-3 text-xs font-black uppercase tracking-wider rounded-lg bg-zinc-900 text-zinc-500 border border-zinc-800 transition-all">Eventos</button>
+            <button id="tab-top100" class="flex-1 py-3 text-xs font-black uppercase tracking-wider rounded-lg bg-zinc-900 text-zinc-500 border border-zinc-800 transition-all">Top 100</button>
         </div>
 
         <!-- VISTA 1: PEDIDOS LIVE -->
@@ -144,6 +145,124 @@
             <div>
                 <h2 class="text-xs font-bold text-zinc-500 uppercase tracking-wider mb-3">Eventos Activos</h2>
                 <ul id="admin-eventos-list" class="flex flex-col gap-3"></ul>
+            </div>
+        </section>
+
+        <!-- VISTA 3: GESTIÓN TOP 100 -->
+        <section id="view-top100" class="hidden flex-1 p-4 flex-col gap-6">
+
+            <!-- Métricas Resumen -->
+            <div class="grid grid-cols-3 gap-2">
+                <div class="bg-zinc-900 border border-zinc-800 rounded-xl p-3 text-center">
+                    <p class="text-[9px] font-bold text-zinc-500 uppercase tracking-widest">Canciones</p>
+                    <p id="top-stat-songs" class="text-base font-black text-white mt-1">0 / 100</p>
+                </div>
+                <div class="bg-zinc-900 border border-zinc-800 rounded-xl p-3 text-center">
+                    <p class="text-[9px] font-bold text-zinc-500 uppercase tracking-widest">Votantes</p>
+                    <p id="top-stat-voters" class="text-base font-black text-[#e3bb3e] mt-1">0</p>
+                </div>
+                <div class="bg-zinc-900 border border-zinc-800 rounded-xl p-3 text-center">
+                    <p class="text-[9px] font-bold text-zinc-500 uppercase tracking-widest">Estado</p>
+                    <p id="top-stat-status" class="text-xs font-black uppercase tracking-wider text-green-400 mt-2">Abierto</p>
+                </div>
+            </div>
+
+            <!-- Configuración de Edición y Cierre UTC-4 -->
+            <div class="bg-zinc-900 border border-zinc-800 p-4 rounded-xl">
+                <h2 class="text-xs font-bold text-[#e3bb3e] uppercase tracking-wider mb-4 border-b border-zinc-800 pb-2">Configuración de Votación (UTC-4)</h2>
+                <form id="top-edition-form" class="flex flex-col gap-3">
+                    <div class="flex flex-col gap-1">
+                        <label for="top-edition-title" class="text-[10px] text-zinc-500 uppercase tracking-widest">Título de la Edición</label>
+                        <input type="text" id="top-edition-title" placeholder="Top 100 - 2026" class="w-full bg-zinc-950 border border-zinc-800 rounded p-3 text-xs text-white focus:border-[#e3bb3e] outline-none" required>
+                    </div>
+                    <div class="flex flex-col sm:flex-row gap-3">
+                        <div class="flex-1 flex flex-col gap-1">
+                            <label for="top-close-datetime" class="text-[10px] text-zinc-500 uppercase tracking-widest">Fecha y Hora de Cierre (UTC-4)</label>
+                            <input type="datetime-local" id="top-close-datetime" class="w-full bg-zinc-950 border border-zinc-800 rounded p-3 text-xs text-white focus:border-[#e3bb3e] outline-none" required>
+                        </div>
+                        <div class="w-full sm:w-28 flex flex-col gap-1">
+                            <label for="top-max-votos" class="text-[10px] text-zinc-500 uppercase tracking-widest">Max Votos</label>
+                            <input type="number" id="top-max-votos" min="1" max="10" value="10" class="w-full bg-zinc-950 border border-zinc-800 rounded p-3 text-xs text-white focus:border-[#e3bb3e] outline-none" required>
+                        </div>
+                    </div>
+                    <button type="submit" id="btn-save-edition" class="bg-zinc-800 hover:bg-zinc-700 text-white font-black uppercase text-xs tracking-wider p-3 rounded active:scale-95 transition-all">
+                        Guardar Configuración
+                    </button>
+                    <p id="top-edition-msg" class="text-xs hidden text-center font-medium"></p>
+                </form>
+            </div>
+
+            <!-- Formulario Agregar / Editar Canción con Autocompletado -->
+            <div class="bg-zinc-900 border border-zinc-800 p-4 rounded-xl">
+                <h2 id="top-song-form-title" class="text-xs font-bold text-[#e3bb3e] uppercase tracking-wider mb-4 border-b border-zinc-800 pb-2">Agregar Canción al Top 100</h2>
+                <form id="top-song-form" class="flex flex-col gap-3">
+                    <input type="hidden" id="top-song-id">
+
+                    <!-- Link Principal + Botón Autocompletar -->
+                    <div class="flex flex-col gap-1">
+                        <label for="top-url-principal" class="text-[10px] text-zinc-500 uppercase tracking-widest">Link Principal (YouTube, YT Music o Spotify) *</label>
+                        <div class="flex gap-2">
+                            <input type="url" id="top-url-principal" placeholder="Pega el enlace de la canción..." class="flex-1 min-w-0 bg-zinc-950 border border-zinc-800 rounded p-3 text-xs text-white focus:border-[#e3bb3e] outline-none" required>
+                            <button type="button" id="btn-extract-meta" class="shrink-0 px-3 bg-[#e3bb3e] text-black font-black uppercase text-[10px] tracking-wider rounded active:scale-95 transition-transform flex items-center gap-1.5">
+                                <span id="icon-extract-meta" class="w-3.5 h-3.5 inline-block"></span>
+                                <span>Autocompletar</span>
+                            </button>
+                        </div>
+                        <p id="top-meta-status" class="text-[11px] hidden mt-1"></p>
+                    </div>
+
+                    <!-- Preview Carátula + Título y Artista -->
+                    <div class="flex items-start gap-3 bg-zinc-950/70 border border-zinc-800/80 p-3 rounded-lg">
+                        <img id="top-thumb-preview" src="/img/djt-logo.jpg" alt="Carátula" class="w-16 h-16 rounded object-cover bg-black shrink-0 border border-zinc-800">
+                        <div class="flex-1 flex flex-col gap-2 min-w-0">
+                            <input type="text" id="top-titulo" placeholder="Nombre de la canción *" class="w-full bg-zinc-950 border border-zinc-800 rounded p-2.5 text-xs text-white focus:border-[#e3bb3e] outline-none" required>
+                            <input type="text" id="top-artista" placeholder="Artista *" class="w-full bg-zinc-950 border border-zinc-800 rounded p-2.5 text-xs text-white focus:border-[#e3bb3e] outline-none" required>
+                        </div>
+                    </div>
+
+                    <input type="url" id="top-miniatura" placeholder="URL de carátula (se completa automáticamente)" class="w-full bg-zinc-950 border border-zinc-800 rounded p-2.5 text-[11px] text-zinc-400 focus:border-[#e3bb3e] outline-none">
+
+                    <!-- Enlaces opcionales adicionales -->
+                    <details class="bg-zinc-950/60 border border-zinc-800/80 rounded-lg p-3">
+                        <summary class="text-[10px] font-bold text-zinc-400 uppercase tracking-widest cursor-pointer select-none">Enlaces opcionales en otras plataformas</summary>
+                        <div class="flex flex-col gap-2 mt-3">
+                            <input type="url" id="top-url-youtube" placeholder="Enlace YouTube (opcional)" class="w-full bg-zinc-950 border border-zinc-800 rounded p-2.5 text-xs text-white focus:border-[#e3bb3e] outline-none">
+                            <input type="url" id="top-url-ytmusic" placeholder="Enlace YouTube Music (opcional)" class="w-full bg-zinc-950 border border-zinc-800 rounded p-2.5 text-xs text-white focus:border-[#e3bb3e] outline-none">
+                            <input type="url" id="top-url-spotify" placeholder="Enlace Spotify (opcional)" class="w-full bg-zinc-950 border border-zinc-800 rounded p-2.5 text-xs text-white focus:border-[#e3bb3e] outline-none">
+                        </div>
+                    </details>
+
+                    <div class="flex gap-2 mt-1">
+                        <button type="button" id="btn-cancel-top-song" class="hidden flex-1 bg-zinc-800 text-white font-black uppercase text-xs tracking-wider p-3 rounded active:scale-95 transition-transform">
+                            Cancelar
+                        </button>
+                        <button type="submit" id="btn-submit-top-song" class="flex-[2] bg-white text-black font-black uppercase text-xs tracking-wider p-3 rounded active:scale-95 transition-transform">
+                            Agregar al Top 100
+                        </button>
+                    </div>
+                    <p id="top-song-msg" class="text-xs hidden text-center font-medium"></p>
+                </form>
+            </div>
+
+            <!-- Auditoría de Anomalías IP -->
+            <div id="top-anomalies-box" class="hidden bg-red-950/30 border border-red-900/60 p-4 rounded-xl">
+                <h2 class="text-xs font-bold text-red-400 uppercase tracking-wider mb-2 flex items-center gap-2">
+                    <span id="icon-anomalies" class="w-4 h-4 inline-block"></span>
+                    <span>Actividad Inusual Detectada (Misma IP)</span>
+                </h2>
+                <ul id="top-anomalies-list" class="flex flex-col gap-2 text-[11px] text-zinc-300"></ul>
+            </div>
+
+            <!-- Listado de Canciones del Ranking -->
+            <div>
+                <div class="flex items-center justify-between gap-2 mb-3">
+                    <h2 class="text-xs font-bold text-zinc-500 uppercase tracking-wider">Canciones Cargadas (Orden en Vivo)</h2>
+                    <button type="button" id="refresh-top100" class="text-[10px] uppercase font-bold text-zinc-400 hover:text-white transition-colors">
+                        Actualizar
+                    </button>
+                </div>
+                <input type="search" id="top-admin-search" placeholder="Filtrar por título o artista..." class="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2.5 text-xs text-white placeholder-zinc-500 focus:border-[#e3bb3e] outline-none mb-3">
+                <ul id="admin-top100-list" class="flex flex-col gap-2"></ul>
             </div>
         </section>
 

@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Top 100 - 2026 | DJ Timbao</title>
+
+    <meta name="description" content="Vota por tus 10 canciones favoritas del año en el Top 100 - 2026 de DJ Timbao. Escucha los temas y arma tu selección definitiva.">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://www.djtimbao.com/top100">
+    <meta property="og:title" content="Top 100 - 2026 | DJ Timbao">
+    <meta property="og:description" content="Elige entre 1 y 10 canciones favoritas del año. Tienes un único voto definitivo.">
+    <meta property="og:image" content="https://assets.djtimbao.com/assets/social-share.jpg">
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;900&display=swap" rel="stylesheet">
+    <link href="/css/output.css" rel="stylesheet">
+
+    <!-- Google Identity Services & Cloudflare Turnstile (renderizado explicito) -->
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
+
+    <meta name="color-scheme" content="dark only">
+    <meta name="theme-color" content="#09090b">
+
+    <style>
+        body { font-family: 'Montserrat', sans-serif; }
+        /* Restaurar cursor nativo en esta subpagina */
+        *, *::before, *::after { cursor: auto !important; }
+        a, a *, button, button * { cursor: pointer !important; }
+        button:disabled, button:disabled * { cursor: not-allowed !important; }
+        ::-webkit-scrollbar { width: 0px; background: transparent; }
+    </style>
+</head>
+<body class="bg-zinc-950 text-zinc-100 antialiased selection:bg-[#e3bb3e] selection:text-black">
+
+    <main class="w-full max-w-2xl mx-auto min-h-screen flex flex-col px-4 sm:px-6 pb-32">
+
+        <!-- HEADER MINIMALISTA -->
+        <header class="flex flex-col items-center justify-center py-6 border-b border-zinc-900 relative">
+            <a href="/" class="absolute left-0 w-9 h-9 flex items-center justify-center bg-zinc-900 border border-zinc-800 rounded-full text-zinc-400 hover:text-black hover:bg-[#e3bb3e] hover:border-[#e3bb3e] transition-all duration-300 active:scale-95 group" aria-label="Volver al inicio">
+                <svg class="w-4 h-4 fill-current transform group-hover:-translate-x-0.5 transition-transform" viewBox="0 0 24 24"><path d="M21 11H6.414l5.293-5.293-1.414-1.414L2.586 12l7.707 7.707 1.414-1.414L6.414 13H21z"/></svg>
+            </a>
+
+            <div id="header-logo" class="w-24 sm:w-28 text-[#e3bb3e] fill-current"></div>
+            <h1 id="edition-title" class="text-xl sm:text-2xl font-black uppercase tracking-tight text-white mt-3 text-center">Top 100 - 2026</h1>
+            <p id="edition-subtitle" class="text-xs text-zinc-400 text-center mt-1 max-w-md">
+                Elige entre 1 y 10 canciones favoritas. Toca cualquier tema para escucharlo antes de votar.
+            </p>
+
+            <!-- Barra de estado de sesión -->
+            <div id="session-bar" class="mt-3 flex items-center justify-center gap-2 text-[11px] text-zinc-400"></div>
+        </header>
+
+        <!-- BANNER DE ESTADO / CONTADOR UTC-4 -->
+        <section id="status-banner" class="mt-5 bg-zinc-900/80 border border-zinc-800 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+                <div id="status-icon" class="w-9 h-9 rounded-xl bg-[#e3bb3e]/10 border border-[#e3bb3e]/30 text-[#e3bb3e] flex items-center justify-center p-2 shrink-0"></div>
+                <div>
+                    <p id="status-label" class="text-[10px] font-bold uppercase tracking-widest text-[#e3bb3e]">Votación abierta</p>
+                    <p id="status-detail" class="text-xs text-zinc-300 mt-0.5">Cargando información...</p>
+                </div>
+            </div>
+            <div id="countdown-box" class="flex items-center gap-2 sm:justify-end">
+                <span id="countdown-text" class="font-mono text-sm sm:text-base font-black text-white bg-zinc-950 border border-zinc-800 px-3 py-1.5 rounded-lg tracking-wider">--d --h --m --s</span>
+            </div>
+        </section>
+
+        <!-- ALERTA POST-VOTO O MENSAJE GLOBAL -->
+        <section id="user-notice" class="hidden mt-4 rounded-xl border p-3.5 text-xs flex items-start gap-3"></section>
+
+        <!-- CONTROLES: BUSCADOR + ORDEN / FILTRO -->
+        <section class="sticky top-0 z-30 bg-zinc-950/90 backdrop-blur-md py-4 mt-2 border-b border-zinc-900 flex flex-col gap-3">
+            <div class="relative">
+                <span id="search-icon" class="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></span>
+                <input type="search" id="search-input" placeholder="Buscar canción o artista..." class="w-full bg-zinc-900 border border-zinc-800 rounded-xl pl-10 pr-4 py-3 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-[#e3bb3e] transition-colors">
+            </div>
+
+            <div class="flex items-center justify-between gap-2 text-[11px]">
+                <p id="songs-counter" class="text-zinc-500 font-semibold">Cargando canciones...</p>
+                <div id="view-controls" class="flex items-center gap-1.5">
+                    <button type="button" id="btn-sort-alpha" class="px-2.5 py-1.5 rounded-lg font-bold uppercase tracking-wider text-[10px] bg-zinc-800 text-white transition-colors">A-Z</button>
+                    <button type="button" id="btn-sort-shuffle" class="px-2.5 py-1.5 rounded-lg font-bold uppercase tracking-wider text-[10px] bg-zinc-900 text-zinc-500 border border-zinc-800 hover:text-zinc-200 transition-colors">Aleatorio</button>
+                    <button type="button" id="btn-filter-my-votes" class="hidden px-2.5 py-1.5 rounded-lg font-bold uppercase tracking-wider text-[10px] bg-zinc-900 text-[#e3bb3e] border border-[#e3bb3e]/40 hover:bg-[#e3bb3e]/10 transition-colors">Mis votos</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- LISTADO DE CANCIONES -->
+        <section class="mt-4 flex-1">
+            <ul id="songs-list" class="flex flex-col gap-2.5"></ul>
+        </section>
+    </main>
+
+    <!-- BARRA FLOTANTE INFERIOR (BOLETA DE SELECCION) -->
+    <div id="ballot-bar" class="fixed bottom-0 inset-x-0 z-40 translate-y-full opacity-0 pointer-events-none transition-all duration-300 ease-out px-4 pb-4 pt-2 bg-gradient-to-t from-zinc-950 via-zinc-950/95 to-transparent">
+        <div class="max-w-2xl mx-auto bg-zinc-900 border border-[#e3bb3e]/50 rounded-2xl p-3 sm:p-4 shadow-[0_10px_40px_rgba(0,0,0,0.85)] flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+                <div class="w-10 h-10 rounded-xl bg-[#e3bb3e] text-black font-black text-sm flex items-center justify-center shrink-0">
+                    <span id="ballot-count">0</span>
+                </div>
+                <div class="min-w-0">
+                    <p class="text-xs sm:text-sm font-black text-white leading-tight truncate">Tu selección (<span id="ballot-count-text">0</span>/<span id="ballot-max-text">10</span>)</p>
+                    <button type="button" id="btn-clear-selection" class="text-[10px] font-bold uppercase tracking-wider text-zinc-400 hover:text-red-400 transition-colors mt-0.5">
+                        Limpiar selección
+                    </button>
+                </div>
+            </div>
+            <button type="button" id="btn-open-review" class="shrink-0 bg-[#e3bb3e] hover:bg-yellow-400 text-black font-black uppercase text-xs tracking-wider px-4 sm:px-5 py-3 rounded-xl active:scale-95 transition-all">
+                Revisar y votar
+            </button>
+        </div>
+    </div>
+
+    <!-- MODAL 1: CONFIRMACION DE BOLETA + LOGIN GOOGLE + TURNSTILE -->
+    <div id="review-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm items-end sm:items-center justify-center p-0 sm:p-4">
+        <div class="w-full max-w-lg bg-zinc-900 border-t sm:border border-zinc-800 rounded-t-3xl sm:rounded-2xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+            <div class="flex items-center justify-between p-4 sm:p-5 border-b border-zinc-800">
+                <div>
+                    <h2 class="text-sm sm:text-base font-black uppercase tracking-wider text-white">Confirma tu voto final</h2>
+                    <p class="text-[11px] text-zinc-400 mt-0.5">Solo puedes votar una vez en esta edición.</p>
+                </div>
+                <button type="button" id="btn-close-review" class="w-8 h-8 rounded-lg bg-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center p-1.5 transition-colors" aria-label="Cerrar"></button>
+            </div>
+
+            <div class="p-4 sm:p-5 overflow-y-auto flex flex-col gap-4">
+                <ul id="review-songs-list" class="flex flex-col gap-2"></ul>
+
+                <!-- Bloque de Login Google (solo si no tiene sesion) -->
+                <div id="review-auth-box" class="hidden bg-zinc-950 border border-zinc-800 rounded-xl p-4 flex flex-col items-center gap-3 text-center">
+                    <p class="text-xs text-zinc-300 font-semibold">Inicia sesión con Google para validar tu identidad y evitar votos duplicados.</p>
+                    <div id="modal-google-btn" class="min-h-[44px] flex items-center justify-center"></div>
+                </div>
+
+                <!-- Bloque de Turnstile (solo si ya tiene sesion) -->
+                <div id="review-turnstile-box" class="hidden bg-zinc-950 border border-zinc-800 rounded-xl p-4 flex flex-col items-center gap-2 text-center">
+                    <p class="text-[11px] text-zinc-400">Verificación de seguridad</p>
+                    <div id="turnstile-container" class="min-h-[65px] flex items-center justify-center"></div>
+                </div>
+
+                <p id="review-error" class="hidden text-xs text-red-400 text-center font-semibold bg-red-950/40 border border-red-900/50 rounded-lg p-2.5"></p>
+            </div>
+
+            <div class="p-4 sm:p-5 border-t border-zinc-800 bg-zinc-950/60 flex flex-col gap-2">
+                <button type="button" id="btn-submit-vote" disabled class="w-full py-3.5 rounded-xl bg-[#e3bb3e] text-black font-black uppercase text-xs tracking-wider disabled:opacity-40 active:scale-[0.99] transition-all">
+                    Enviar voto final
+                </button>
+                <p class="text-[10px] text-zinc-500 text-center">Al enviar tu voto verás un adelanto único de los resultados parciales.</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL 2: LOGIN RAPIDO (PARA QUIEN YA VOTO Y QUIERE VER SUS VOTOS) -->
+    <div id="login-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm items-center justify-center p-4">
+        <div class="w-full max-w-sm bg-zinc-900 border border-zinc-800 rounded-2xl p-6 flex flex-col items-center text-center gap-4 relative shadow-2xl">
+            <button type="button" id="btn-close-login" class="absolute top-3 right-3 w-8 h-8 rounded-lg bg-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center p-1.5 transition-colors" aria-label="Cerrar"></button>
+            <h2 class="text-base font-black uppercase tracking-wider text-white mt-2">Iniciar sesión</h2>
+            <p class="text-xs text-zinc-400">Accede con tu cuenta de Google para votar o consultar las canciones que ya elegiste.</p>
+            <div id="quick-google-btn" class="min-h-[44px] flex items-center justify-center"></div>
+        </div>
+    </div>
+
+    <!-- MODAL 3: PANTALLAZO UNICO DE RESULTADOS PARCIALES POST-VOTO -->
+    <div id="snapshot-modal" class="hidden fixed inset-0 z-50 bg-black/90 backdrop-blur-md items-center justify-center p-3 sm:p-4">
+        <div class="w-full max-w-xl bg-zinc-900 border border-[#e3bb3e]/60 rounded-2xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+            <div class="p-4 sm:p-5 border-b border-zinc-800 bg-zinc-950/70">
+                <div class="flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-2.5">
+                        <span id="snapshot-trophy-icon" class="w-6 h-6 text-[#e3bb3e] shrink-0"></span>
+                        <div>
+                            <h2 class="text-sm sm:text-base font-black uppercase tracking-wider text-white">Voto registrado</h2>
+                            <p id="snapshot-meta" class="text-[11px] text-[#e3bb3e] font-semibold mt-0.5"></p>
+                        </div>
+                    </div>
+                    <button type="button" id="btn-close-snapshot-x" class="w-8 h-8 rounded-lg bg-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center p-1.5 transition-colors" aria-label="Cerrar"></button>
+                </div>
+                <div class="mt-3 bg-[#e3bb3e]/10 border border-[#e3bb3e]/30 rounded-xl p-2.5 text-[11px] text-zinc-200 leading-relaxed">
+                    <strong class="text-[#e3bb3e] uppercase">Pantallazo único:</strong> solo podrás ver estos resultados parciales ahora. Al cerrar esta ventana o recargar la página, los conteos volverán a ocultarse hasta el cierre oficial.
+                </div>
+            </div>
+
+            <div class="p-4 overflow-y-auto flex-1">
+                <ul id="snapshot-list" class="flex flex-col gap-2"></ul>
+            </div>
+
+            <div class="p-4 border-t border-zinc-800 bg-zinc-950/70">
+                <button type="button" id="btn-close-snapshot" class="w-full py-3 rounded-xl bg-white text-black font-black uppercase text-xs tracking-wider hover:bg-zinc-200 active:scale-[0.99] transition-all">
+                    Entendido, cerrar adelanto
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script type="module" src="/js/rankingApp.js"></script>
+</body>
+</html>
