@@ -15,8 +15,11 @@
     -webkit-text-size-adjust: 100%;
 }
 
-/* Ocultar el cursor nativo en toda la página */
-*, *::before, *::after {
+/* Ocultar el cursor nativo solo en páginas con cursor personalizado */
+body.custom-cursor,
+body.custom-cursor *,
+body.custom-cursor *::before,
+body.custom-cursor *::after {
     cursor: none !important;
 }
 
