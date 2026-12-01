@@ -101,9 +101,16 @@ class RankingApp {
         this.proposeAuthBox = document.getElementById('propose-auth-box');
         this.proposeGoogleBtn = document.getElementById('propose-google-btn');
         this.proposeForm = document.getElementById('propose-form');
+        this.tabProposeLink = document.getElementById('tab-propose-link');
+        this.tabProposeManual = document.getElementById('tab-propose-manual');
+        this.proposeModeLink = document.getElementById('propose-mode-link');
+        this.proposeModeManual = document.getElementById('propose-mode-manual');
         this.proposeUrlInput = document.getElementById('propose-url');
+        this.proposeTitleInput = document.getElementById('propose-title');
+        this.proposeArtistInput = document.getElementById('propose-artist');
         this.btnSubmitPropose = document.getElementById('btn-submit-propose');
         this.proposeFeedback = document.getElementById('propose-feedback');
+        this.proposeMode = 'link';
         this.isProposing = false;
 
         this.init();
@@ -163,7 +170,8 @@ class RankingApp {
         return ICONS.play;
     }
 
-    getPlatformLabel(platform) {
+    getPlatformLabel(platform, url = '') {
+        if (url && url.includes('/results?search_query=')) return 'Buscar en YouTube';
         if (platform === 'youtube') return 'YouTube';
         if (platform === 'ytmusic') return 'YT Music';
         if (platform === 'spotify') return 'Spotify';
@@ -404,6 +412,9 @@ class RankingApp {
         this.proposeModal.addEventListener('click', (e) => {
             if (e.target === this.proposeModal) this.closeProposeModal();
         });
+        this.tabProposeLink.addEventListener('click', () => this.setProposeMode('link'));
+        this.tabProposeManual.addEventListener('click', () => this.setProposeMode('manual'));
+
         this.proposeForm.addEventListener('submit', (e) => {
             e.preventDefault();
             this.submitProposal();
@@ -764,10 +775,12 @@ class RankingApp {
                 ? '<span class="px-1.5 py-0.5 rounded bg-[#e3bb3e]/15 text-[#e3bb3e] text-[9px] font-black uppercase tracking-wider">Tu voto</span>'
                 : '';
 
+            const platformLabel = this.getPlatformLabel(song.plataforma_principal, song.url_principal);
+
             // Clic en carátula o título/artista abre el enlace original desde donde se tomó la metadata
             li.innerHTML = `
                 ${rankHtml}
-                <a href="${this.escapeHtml(song.url_principal)}" target="_blank" rel="noopener noreferrer" class="flex items-center gap-3 flex-1 min-w-0 group" title="Escuchar en ${this.getPlatformLabel(song.plataforma_principal)}">
+                <a href="${this.escapeHtml(song.url_principal)}" target="_blank" rel="noopener noreferrer" class="flex items-center gap-3 flex-1 min-w-0 group" title="${platformLabel}">
                     <div class="relative w-12 h-12 sm:w-14 sm:h-14 rounded-lg overflow-hidden bg-black shrink-0 border border-zinc-800">
                         <img src="${this.escapeHtml(song.miniatura || '/img/djt-logo.jpg')}" alt="${this.escapeHtml(song.titulo)}" loading="lazy" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300">
                         <div class="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
@@ -780,7 +793,7 @@ class RankingApp {
                         <div class="flex items-center gap-2 mt-1">
                             <span class="inline-flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-zinc-500 group-hover:text-zinc-300 transition-colors">
                                 <span class="w-3 h-3 inline-block [&>svg]:w-full [&>svg]:h-full">${this.getPlatformIcon(song.plataforma_principal)}</span>
-                                <span>${this.getPlatformLabel(song.plataforma_principal)}</span>
+                                <span>${platformLabel}</span>
                             </span>
                             ${votedPillClosed}
                         </div>
@@ -1083,6 +1096,30 @@ class RankingApp {
         this.hideProposeFeedback();
     }
 
+    setProposeMode(mode) {
+        this.proposeMode = mode === 'manual' ? 'manual' : 'link';
+        this.hideProposeFeedback();
+
+        const activeTab = 'flex-1 py-2 text-[10px] font-black uppercase tracking-wider rounded-lg bg-zinc-800 text-white transition-all';
+        const inactiveTab = 'flex-1 py-2 text-[10px] font-black uppercase tracking-wider rounded-lg text-zinc-500 hover:text-zinc-300 transition-all';
+
+        if (this.proposeMode === 'manual') {
+            this.tabProposeManual.className = activeTab;
+            this.tabProposeLink.className = inactiveTab;
+            this.proposeModeManual.classList.remove('hidden');
+            this.proposeModeManual.classList.add('flex');
+            this.proposeModeLink.classList.add('hidden');
+            this.proposeModeLink.classList.remove('flex');
+        } else {
+            this.tabProposeLink.className = activeTab;
+            this.tabProposeManual.className = inactiveTab;
+            this.proposeModeLink.classList.remove('hidden');
+            this.proposeModeLink.classList.add('flex');
+            this.proposeModeManual.classList.add('hidden');
+            this.proposeModeManual.classList.remove('flex');
+        }
+    }
+
     updateProposeModalState() {
         const used = this.userState.proposalsUsed || 0;
         const max = this.userState.maxProposals || 3;
@@ -1099,9 +1136,11 @@ class RankingApp {
 
             const locked = remaining === 0 || this.isProposing;
             this.proposeUrlInput.disabled = locked;
+            this.proposeTitleInput.disabled = locked;
+            this.proposeArtistInput.disabled = locked;
             this.btnSubmitPropose.disabled = locked;
             this.btnSubmitPropose.textContent = this.isProposing
-                ? 'Procesando enlace...'
+                ? (this.proposeMode === 'manual' ? 'Enviando propuesta...' : 'Procesando enlace...')
                 : remaining === 0
                     ? 'Cupo de propuestas completo'
                     : 'Enviar propuesta';
@@ -1132,27 +1171,43 @@ class RankingApp {
     async submitProposal() {
         if (this.isProposing || !this.token || !this.userState.authenticated) return;
 
-        const url = this.proposeUrlInput.value.trim();
-        if (!url) {
-            this.showProposeFeedback('Pega un enlace válido de Spotify, YouTube o YouTube Music.', 'error');
-            return;
-        }
+        let payload = { action: 'propose_song', slug: RANKING_SLUG };
 
-        const lower = url.toLowerCase();
-        const isSpotify = lower.includes('spotify.com');
-        const isYoutube = lower.includes('youtube.com') || lower.includes('youtu.be');
+        if (this.proposeMode === 'manual') {
+            const titulo = this.proposeTitleInput.value.trim();
+            const artista = this.proposeArtistInput.value.trim();
 
-        if (!isSpotify && !isYoutube) {
-            this.showProposeFeedback('Solo se admiten enlaces de Spotify, YouTube o YouTube Music.', 'error');
-            return;
-        }
-        if (isSpotify && !lower.includes('/track/')) {
-            this.showProposeFeedback('El enlace de Spotify debe ser de una sola canción (/track/).', 'error');
-            return;
-        }
-        if (isYoutube && (lower.includes('list=') || lower.includes('/playlist'))) {
-            this.showProposeFeedback('Envía el enlace de una canción individual, no de una playlist.', 'error');
-            return;
+            if (!titulo || !artista) {
+                this.showProposeFeedback('Escribe el nombre de la canción y el artista.', 'error');
+                return;
+            }
+
+            payload = { ...payload, mode: 'manual', titulo, artista };
+        } else {
+            const url = this.proposeUrlInput.value.trim();
+            if (!url) {
+                this.showProposeFeedback('Pega un enlace válido de Spotify, YouTube o YouTube Music.', 'error');
+                return;
+            }
+
+            const lower = url.toLowerCase();
+            const isSpotify = lower.includes('spotify.com');
+            const isYoutube = lower.includes('youtube.com') || lower.includes('youtu.be');
+
+            if (!isSpotify && !isYoutube) {
+                this.showProposeFeedback('Solo se admiten enlaces de Spotify, YouTube o YouTube Music.', 'error');
+                return;
+            }
+            if (isSpotify && !lower.includes('/track/')) {
+                this.showProposeFeedback('El enlace de Spotify debe ser de una sola canción (/track/).', 'error');
+                return;
+            }
+            if (isYoutube && (lower.includes('list=') || lower.includes('/playlist'))) {
+                this.showProposeFeedback('Envía el enlace de una canción individual, no de una playlist.', 'error');
+                return;
+            }
+
+            payload = { ...payload, mode: 'link', url };
         }
 
         this.isProposing = true;
@@ -1166,11 +1221,7 @@ class RankingApp {
                     'Content-Type': 'application/json',
                     'Authorization': `Bearer ${this.token}`
                 },
-                body: JSON.stringify({
-                    action: 'propose_song',
-                    slug: RANKING_SLUG,
-                    url
-                })
+                body: JSON.stringify(payload)
             });
 
             const data = await res.json();
@@ -1191,6 +1242,8 @@ class RankingApp {
 
             this.userState.proposalsUsed = data.proposalsUsed ?? ((this.userState.proposalsUsed || 0) + 1);
             this.proposeUrlInput.value = '';
+            this.proposeTitleInput.value = '';
+            this.proposeArtistInput.value = '';
             const label = data.proposal ? `"${data.proposal.titulo}" (${data.proposal.artista})` : 'Tu canción';
             this.showProposeFeedback(`Propuesta enviada: ${label}. Quedó pendiente de aprobación del DJ.`, 'success');
         } catch (error) {

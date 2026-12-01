@@ -245,6 +245,66 @@
                 </form>
             </div>
 
+            <!-- Carga Masiva por Lote (Lista de Links) -->
+            <details id="top-bulk-details" class="bg-zinc-900 border border-zinc-800 p-4 rounded-xl">
+                <summary class="text-xs font-bold text-[#e3bb3e] uppercase tracking-wider cursor-pointer select-none flex items-center justify-between">
+                    <span>Carga Masiva por Lote (Lista de Links)</span>
+                    <span class="text-[10px] font-semibold text-zinc-500 normal-case">Spotify / YouTube / YT Music</span>
+                </summary>
+
+                <div class="mt-4 pt-3 border-t border-zinc-800 flex flex-col gap-3">
+                    <p class="text-[11px] text-zinc-400 leading-relaxed">
+                        Pega un enlace por línea. Truco rápido en <strong class="text-zinc-200">Spotify de escritorio</strong>: abre tu playlist, presiona <strong class="text-zinc-200">Ctrl + A</strong> y luego <strong class="text-zinc-200">Ctrl + C</strong> para copiar todas las URLs de una vez.
+                    </p>
+
+                    <textarea id="top-bulk-urls" rows="5" placeholder="https://open.spotify.com/track/...&#10;https://music.youtube.com/watch?v=...&#10;https://youtu.be/..." class="w-full bg-zinc-950 border border-zinc-800 rounded-lg p-3 text-xs font-mono text-white placeholder-zinc-600 focus:border-[#e3bb3e] outline-none resize-y"></textarea>
+
+                    <div class="flex gap-2">
+                        <button type="button" id="btn-bulk-extract" class="flex-1 bg-[#e3bb3e] hover:bg-yellow-400 text-black font-black uppercase text-xs tracking-wider p-3 rounded-lg active:scale-95 transition-all">
+                            Extraer Metadata del Lote
+                        </button>
+                        <button type="button" id="btn-bulk-cancel" class="hidden px-4 bg-red-500/15 hover:bg-red-500/25 text-red-400 font-black uppercase text-xs tracking-wider rounded-lg border border-red-900/50 transition-colors">
+                            Detener
+                        </button>
+                    </div>
+
+                    <!-- Barra de progreso -->
+                    <div id="top-bulk-progress-box" class="hidden flex-col gap-1.5 bg-zinc-950 border border-zinc-800 rounded-lg p-3">
+                        <div class="flex items-center justify-between text-[11px]">
+                            <span id="top-bulk-progress-text" class="text-zinc-300 font-semibold">Procesando 0 / 0...</span>
+                            <span id="top-bulk-progress-pct" class="text-[#e3bb3e] font-black tabular-nums">0%</span>
+                        </div>
+                        <div class="w-full h-1.5 bg-zinc-800 rounded-full overflow-hidden">
+                            <div id="top-bulk-progress-bar" class="h-full bg-[#e3bb3e] transition-all duration-200" style="width: 0%"></div>
+                        </div>
+                    </div>
+
+                    <!-- Reporte de enlaces fallidos -->
+                    <div id="top-bulk-errors-box" class="hidden bg-red-950/30 border border-red-900/50 rounded-lg p-3">
+                        <p id="top-bulk-errors-title" class="text-[10px] font-bold uppercase tracking-wider text-red-400 mb-1.5">Enlaces con error</p>
+                        <ul id="top-bulk-errors-list" class="flex flex-col gap-1 text-[10px] text-zinc-300 max-h-28 overflow-y-auto"></ul>
+                    </div>
+
+                    <!-- Vista previa editable antes de guardar -->
+                    <div id="top-bulk-preview-box" class="hidden flex-col gap-3 pt-2 border-t border-zinc-800">
+                        <div class="flex items-center justify-between gap-2">
+                            <p id="top-bulk-preview-count" class="text-xs font-bold text-white"></p>
+                            <button type="button" id="btn-bulk-clear" class="text-[10px] font-bold uppercase tracking-wider text-zinc-400 hover:text-red-400 transition-colors">
+                                Descartar lote
+                            </button>
+                        </div>
+
+                        <ul id="top-bulk-preview-list" class="flex flex-col gap-2 max-h-96 overflow-y-auto pr-1"></ul>
+
+                        <button type="button" id="btn-bulk-save" class="w-full bg-white hover:bg-zinc-200 text-black font-black uppercase text-xs tracking-wider p-3 rounded-lg active:scale-95 transition-all disabled:opacity-40">
+                            Guardar Lote en Top 100
+                        </button>
+                    </div>
+
+                    <p id="top-bulk-msg" class="text-xs hidden text-center font-medium"></p>
+                </div>
+            </details>
+
             <!-- Propuestas Pendientes de Usuarios -->
             <div id="top-proposals-box" class="hidden bg-zinc-900 border border-[#e3bb3e]/40 p-4 rounded-xl">
                 <div class="flex items-center justify-between gap-2 mb-3 border-b border-zinc-800 pb-2">

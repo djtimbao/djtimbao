@@ -222,11 +222,34 @@
                     <div id="propose-google-btn" class="min-h-[44px] flex items-center justify-center"></div>
                 </div>
 
-                <!-- Formulario de URL -->
-                <form id="propose-form" class="hidden flex-col gap-3">
-                    <div class="flex flex-col gap-1.5">
+                <!-- Formulario Dual: Link o Manual -->
+                <form id="propose-form" class="hidden flex-col gap-3" novalidate>
+                    <div class="flex p-1 bg-zinc-950 rounded-xl border border-zinc-800 w-full">
+                        <button type="button" id="tab-propose-link" class="flex-1 py-2 text-[10px] font-black uppercase tracking-wider rounded-lg bg-zinc-800 text-white transition-all">
+                            Pegar Link
+                        </button>
+                        <button type="button" id="tab-propose-manual" class="flex-1 py-2 text-[10px] font-black uppercase tracking-wider rounded-lg text-zinc-500 hover:text-zinc-300 transition-all">
+                            Escribir Nombre
+                        </button>
+                    </div>
+
+                    <!-- Modo Link -->
+                    <div id="propose-mode-link" class="flex flex-col gap-1.5">
                         <label for="propose-url" class="text-[10px] font-bold uppercase tracking-widest text-zinc-400">Enlace de Spotify, YouTube o YouTube Music</label>
-                        <input type="url" id="propose-url" placeholder="https://open.spotify.com/track/..." class="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-3 text-xs sm:text-sm text-white placeholder-zinc-600 focus:outline-none focus:border-[#e3bb3e] transition-colors" required>
+                        <input type="url" id="propose-url" placeholder="https://open.spotify.com/track/..." class="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-3 text-xs sm:text-sm text-white placeholder-zinc-600 focus:outline-none focus:border-[#e3bb3e] transition-colors">
+                    </div>
+
+                    <!-- Modo Manual -->
+                    <div id="propose-mode-manual" class="hidden flex-col gap-3">
+                        <div class="flex flex-col gap-1.5">
+                            <label for="propose-title" class="text-[10px] font-bold uppercase tracking-widest text-zinc-400">Nombre de la canción *</label>
+                            <input type="text" id="propose-title" maxlength="150" placeholder="Ej: La Rumba de Hoy" class="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-3 text-xs sm:text-sm text-white placeholder-zinc-600 focus:outline-none focus:border-[#e3bb3e] transition-colors">
+                        </div>
+                        <div class="flex flex-col gap-1.5">
+                            <label for="propose-artist" class="text-[10px] font-bold uppercase tracking-widest text-zinc-400">Artista / Orquesta *</label>
+                            <input type="text" id="propose-artist" maxlength="150" placeholder="Ej: Alexander Abreu y Havana D'Primera" class="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-3 text-xs sm:text-sm text-white placeholder-zinc-600 focus:outline-none focus:border-[#e3bb3e] transition-colors">
+                        </div>
+                        <p class="text-[10px] text-zinc-500">Usa esta opción si el tema aún no está publicado en plataformas digitales.</p>
                     </div>
 
                     <button type="submit" id="btn-submit-propose" class="w-full py-3.5 rounded-xl bg-[#e3bb3e] hover:bg-yellow-400 text-black font-black uppercase text-xs tracking-wider disabled:opacity-40 active:scale-[0.99] transition-all">
