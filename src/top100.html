@@ -63,6 +63,21 @@
             </div>
         </section>
 
+        <!-- PLAYLISTS COMPLETAS (SPOTIFY / YT MUSIC) -->
+        <section id="playlists-bar" class="hidden mt-3 bg-zinc-900/60 border border-zinc-800/90 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <p class="text-[11px] font-semibold text-zinc-400">Escucha todas las canciones en playlist:</p>
+            <div class="flex items-center gap-2">
+                <a id="link-playlist-spotify" href="#" target="_blank" rel="noopener noreferrer" class="hidden flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg bg-zinc-950 border border-zinc-800 hover:border-[#1DB954] text-zinc-200 hover:text-[#1DB954] text-[10px] font-black uppercase tracking-wider transition-all active:scale-95">
+                    <span id="icon-playlist-spotify" class="w-4 h-4 inline-block [&>svg]:w-full [&>svg]:h-full"></span>
+                    <span>Spotify</span>
+                </a>
+                <a id="link-playlist-ytmusic" href="#" target="_blank" rel="noopener noreferrer" class="hidden flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg bg-zinc-950 border border-zinc-800 hover:border-[#C3352E] text-zinc-200 hover:text-[#ff4e45] text-[10px] font-black uppercase tracking-wider transition-all active:scale-95">
+                    <span id="icon-playlist-ytmusic" class="w-4 h-4 inline-block [&>svg]:w-full [&>svg]:h-full"></span>
+                    <span>YT Music</span>
+                </a>
+            </div>
+        </section>
+
         <!-- ALERTA POST-VOTO O MENSAJE GLOBAL -->
         <section id="user-notice" class="hidden mt-4 rounded-xl border p-3.5 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3"></section>
 

@@ -54,6 +54,8 @@ CREATE TABLE IF NOT EXISTS ranking_ediciones (
     titulo TEXT NOT NULL,
     fecha_cierre_utc DATETIME NOT NULL,
     max_votos INTEGER NOT NULL DEFAULT 10,
+    playlist_spotify_url TEXT,
+    playlist_ytmusic_url TEXT,
     activo INTEGER NOT NULL DEFAULT 1,
     fecha_creacion DATETIME DEFAULT CURRENT_TIMESTAMP
 );

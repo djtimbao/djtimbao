@@ -55,6 +55,8 @@ class AdminApp {
         this.topEditionTitle = document.getElementById('top-edition-title');
         this.topCloseDatetime = document.getElementById('top-close-datetime');
         this.topMaxVotos = document.getElementById('top-max-votos');
+        this.topPlaylistSpotify = document.getElementById('top-playlist-spotify');
+        this.topPlaylistYtmusic = document.getElementById('top-playlist-ytmusic');
         this.topEditionMsg = document.getElementById('top-edition-msg');
 
         this.topSongForm = document.getElementById('top-song-form');
@@ -606,6 +608,8 @@ class AdminApp {
             this.topEditionTitle.value = data.edition.titulo || '';
             this.topCloseDatetime.value = this.utcToUtc4Input(data.edition.fecha_cierre_utc);
             this.topMaxVotos.value = data.edition.max_votos || 10;
+            this.topPlaylistSpotify.value = data.edition.playlist_spotify_url || '';
+            this.topPlaylistYtmusic.value = data.edition.playlist_ytmusic_url || '';
 
             // Auditoría de IPs repetidas (>= 3 cuentas)
             if (data.anomalies && data.anomalies.length > 0) {
@@ -649,7 +653,9 @@ class AdminApp {
                     slug: this.topSlug,
                     titulo: this.topEditionTitle.value.trim(),
                     fecha_cierre_utc: fechaCierreUtc,
-                    max_votos: Number(this.topMaxVotos.value)
+                    max_votos: Number(this.topMaxVotos.value),
+                    playlist_spotify_url: this.topPlaylistSpotify.value.trim() || null,
+                    playlist_ytmusic_url: this.topPlaylistYtmusic.value.trim() || null
                 })
             });
 

@@ -90,6 +90,33 @@ function validateTrackUrl(url, expectedPlatform = null) {
     return clean;
 }
 
+function validatePlaylistUrl(url, platform) {
+    if (!url) return null;
+    const clean = String(url).trim();
+    if (!clean) return null;
+
+    let parsed;
+    try {
+        parsed = new URL(clean);
+    } catch {
+        throw new Error(`El enlace de playlist de ${platform} no tiene un formato valido.`);
+    }
+
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+        throw new Error(`El enlace de playlist de ${platform} debe usar HTTP o HTTPS.`);
+    }
+
+    const host = parsed.hostname.toLowerCase();
+    if (platform === 'spotify' && !host.includes('spotify.com')) {
+        throw new Error('El enlace de Spotify debe pertenecer a spotify.com.');
+    }
+    if (platform === 'ytmusic' && !host.includes('youtube.com') && !host.includes('youtu.be')) {
+        throw new Error('El enlace de YouTube Music debe pertenecer a music.youtube.com o youtube.com.');
+    }
+
+    return clean;
+}
+
 function isVotingClosed(edition) {
     const closeMs = Date.parse(edition.fecha_cierre_utc);
     if (Number.isNaN(closeMs)) return true;
@@ -99,7 +126,8 @@ function isVotingClosed(edition) {
 async function getEdition(db, slug) {
     const targetSlug = (slug || DEFAULT_SLUG).trim();
     return await db.prepare(`
-        SELECT id, slug, titulo, fecha_cierre_utc, max_votos, activo
+        SELECT id, slug, titulo, fecha_cierre_utc, max_votos,
+               playlist_spotify_url, playlist_ytmusic_url, activo
         FROM ranking_ediciones
         WHERE slug = ?
         LIMIT 1
@@ -317,6 +345,8 @@ export async function onRequestGet(context) {
                     titulo: edition.titulo,
                     fecha_cierre_utc: edition.fecha_cierre_utc,
                     max_votos: edition.max_votos,
+                    playlist_spotify_url: edition.playlist_spotify_url || null,
+                    playlist_ytmusic_url: edition.playlist_ytmusic_url || null,
                     closed: false
                 },
                 userState: {
@@ -363,6 +393,8 @@ export async function onRequestGet(context) {
                 titulo: edition.titulo,
                 fecha_cierre_utc: edition.fecha_cierre_utc,
                 max_votos: edition.max_votos,
+                playlist_spotify_url: edition.playlist_spotify_url || null,
+                playlist_ytmusic_url: edition.playlist_ytmusic_url || null,
                 closed: true
             },
             userState: {
@@ -952,14 +984,23 @@ export async function onRequestPut(context) {
                 return jsonResponse({ success: false, error: 'El maximo de votos debe estar entre 1 y 10.' }, 400);
             }
 
+            const playlistSpotifyUrl = validatePlaylistUrl(body.playlist_spotify_url, 'spotify');
+            const playlistYtmusicUrl = validatePlaylistUrl(body.playlist_ytmusic_url, 'ytmusic');
+
             const isoUtc = new Date(fechaCierreUtc).toISOString();
             await db.prepare(`
                 UPDATE ranking_ediciones
-                SET titulo = ?, fecha_cierre_utc = ?, max_votos = ?
+                SET titulo = ?, fecha_cierre_utc = ?, max_votos = ?,
+                    playlist_spotify_url = ?, playlist_ytmusic_url = ?
                 WHERE id = ?
-            `).bind(titulo, isoUtc, maxVotos, edition.id).run();
+            `).bind(titulo, isoUtc, maxVotos, playlistSpotifyUrl, playlistYtmusicUrl, edition.id).run();
 
-            return jsonResponse({ success: true, fecha_cierre_utc: isoUtc });
+            return jsonResponse({
+                success: true,
+                fecha_cierre_utc: isoUtc,
+                playlist_spotify_url: playlistSpotifyUrl,
+                playlist_ytmusic_url: playlistYtmusicUrl
+            });
         }
 
         if (action === 'update_song') {

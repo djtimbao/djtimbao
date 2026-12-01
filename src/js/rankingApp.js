@@ -54,6 +54,9 @@ class RankingApp {
         this.statusDetail = document.getElementById('status-detail');
         this.countdownBox = document.getElementById('countdown-box');
         this.countdownText = document.getElementById('countdown-text');
+        this.playlistsBar = document.getElementById('playlists-bar');
+        this.linkPlaylistSpotify = document.getElementById('link-playlist-spotify');
+        this.linkPlaylistYtmusic = document.getElementById('link-playlist-ytmusic');
         this.userNotice = document.getElementById('user-notice');
         this.votingRulesBox = document.getElementById('voting-rules-box');
 
@@ -160,6 +163,12 @@ class RankingApp {
 
         const shIcon = document.getElementById('icon-native-share');
         if (shIcon) shIcon.innerHTML = ICONS.share;
+
+        const plSpotifyIcon = document.getElementById('icon-playlist-spotify');
+        if (plSpotifyIcon) plSpotifyIcon.innerHTML = ICONS.spotify;
+
+        const plYtMusicIcon = document.getElementById('icon-playlist-ytmusic');
+        if (plYtMusicIcon) plYtMusicIcon.innerHTML = ICONS.ytMusic;
     }
 
     // ==========================================
@@ -570,6 +579,32 @@ class RankingApp {
             this.countdownBox.classList.remove('hidden');
             this.proposeCtaBar.classList.remove('hidden');
             this.votingRulesBox.classList.remove('hidden');
+        }
+
+        // Enlaces configurables a playlists completas (Spotify / YouTube Music)
+        const spotifyPlaylist = this.edition.playlist_spotify_url || '';
+        const ytmusicPlaylist = this.edition.playlist_ytmusic_url || '';
+
+        if (spotifyPlaylist) {
+            this.linkPlaylistSpotify.href = spotifyPlaylist;
+            this.linkPlaylistSpotify.classList.remove('hidden');
+        } else {
+            this.linkPlaylistSpotify.href = '#';
+            this.linkPlaylistSpotify.classList.add('hidden');
+        }
+
+        if (ytmusicPlaylist) {
+            this.linkPlaylistYtmusic.href = ytmusicPlaylist;
+            this.linkPlaylistYtmusic.classList.remove('hidden');
+        } else {
+            this.linkPlaylistYtmusic.href = '#';
+            this.linkPlaylistYtmusic.classList.add('hidden');
+        }
+
+        if (spotifyPlaylist || ytmusicPlaylist) {
+            this.playlistsBar.classList.remove('hidden');
+        } else {
+            this.playlistsBar.classList.add('hidden');
         }
 
         // Aviso si el usuario ya votó (incluye acceso directo a Compartir)
