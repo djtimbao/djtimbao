@@ -38,8 +38,20 @@ function roundRectPath(ctx, x, y, width, height, radius) {
     ctx.closePath();
 }
 
+function decodeHtmlEntities(str) {
+    let text = String(str || '');
+    const parser = document.createElement('textarea');
+    for (let i = 0; i < 3; i += 1) {
+        parser.innerHTML = text;
+        const decoded = parser.value;
+        if (decoded === text) break;
+        text = decoded;
+    }
+    return text;
+}
+
 function truncateText(ctx, text, maxWidth) {
-    const str = String(text || '').trim();
+    const str = decodeHtmlEntities(text).trim();
     if (ctx.measureText(str).width <= maxWidth) return str;
     let truncated = str;
     while (truncated.length > 0 && ctx.measureText(`${truncated}...`).width > maxWidth) {
@@ -133,16 +145,24 @@ export async function generateShareCardBlob(songs) {
     // 1. Fondo amarillo con tramado vectorial
     drawBackgroundPattern(ctx);
 
-    // 2. Precarga de logo patrocinador y carátulas (vía proxy seguro si son externas)
+    // 2. Precarga de logo patrocinador y carátulas (proxy mismo origen + fallback directo CORS)
     const sponsorLogo = await loadImage(SPONSOR_LOGO_URL);
-    const coverPromises = songs.map((song) => {
-        const rawUrl = song.miniatura || '';
-        if (!rawUrl) return Promise.resolve(sponsorLogo);
+    const coverPromises = songs.map(async (song) => {
+        const rawUrl = decodeHtmlEntities(song.miniatura || '').trim();
+        if (!rawUrl) return sponsorLogo;
+
         if (rawUrl.startsWith('/')) {
-            return loadImage(rawUrl).then(img => img || sponsorLogo);
+            return (await loadImage(rawUrl)) || sponsorLogo;
         }
-        const proxyUrl = `/api/ranking?mode=cover&url=${encodeURIComponent(rawUrl)}`;
-        return loadImage(proxyUrl).then(img => img || sponsorLogo);
+
+        const normalizedUrl = rawUrl.replace(/^http:\/\//i, 'https://');
+        const proxyUrl = `/api/ranking?mode=cover&url=${encodeURIComponent(normalizedUrl)}`;
+
+        const viaProxy = await loadImage(proxyUrl);
+        if (viaProxy) return viaProxy;
+
+        const direct = await loadImage(normalizedUrl);
+        return direct || sponsorLogo;
     });
     const coverImages = await Promise.all(coverPromises);
 

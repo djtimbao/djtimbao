@@ -11,13 +11,19 @@ import { extractMetadata } from '../_shared/metadata.js';
 const DEFAULT_SLUG = 'top-100-2026';
 const TOP_RESULTS_LIMIT = 100;
 const MAX_PROPOSALS_PER_USER = 3;
-const ALLOWED_COVER_HOSTS = new Set([
-    'i.scdn.co',
-    'mosaic.scdn.co',
-    'i.ytimg.com',
+const ALLOWED_COVER_DOMAINS = [
+    'scdn.co',
+    'spotifycdn.com',
+    'ytimg.com',
     'img.youtube.com',
-    'lh3.googleusercontent.com'
-]);
+    'googleusercontent.com',
+    'ggpht.com'
+];
+
+function isAllowedCoverHost(hostname) {
+    const host = String(hostname || '').toLowerCase();
+    return ALLOWED_COVER_DOMAINS.some(domain => host === domain || host.endsWith(`.${domain}`));
+}
 
 function jsonResponse(payload, status = 200) {
     return new Response(JSON.stringify(payload), {
@@ -153,7 +159,11 @@ export async function onRequestGet(context) {
                 return new Response('URL invalida', { status: 400 });
             }
 
-            if (parsedCover.protocol !== 'https:' || !ALLOWED_COVER_HOSTS.has(parsedCover.hostname.toLowerCase())) {
+            if (parsedCover.protocol === 'http:') {
+                parsedCover.protocol = 'https:';
+            }
+
+            if (parsedCover.protocol !== 'https:' || !isAllowedCoverHost(parsedCover.hostname)) {
                 return new Response('Dominio de portada no permitido', { status: 403 });
             }
 
@@ -173,7 +183,8 @@ export async function onRequestGet(context) {
                 status: 200,
                 headers: {
                     'Content-Type': contentType,
-                    'Cache-Control': 'public, max-age=86400'
+                    'Cache-Control': 'public, max-age=86400',
+                    'Access-Control-Allow-Origin': '*'
                 }
             });
         }

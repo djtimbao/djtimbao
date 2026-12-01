@@ -165,8 +165,20 @@ class RankingApp {
     // ==========================================
     // UTILIDADES
     // ==========================================
+    decodeHtmlEntities(str) {
+        let text = String(str || '');
+        const parser = document.createElement('textarea');
+        for (let i = 0; i < 3; i += 1) {
+            parser.innerHTML = text;
+            const decoded = parser.value;
+            if (decoded === text) break;
+            text = decoded;
+        }
+        return text;
+    }
+
     escapeHtml(str) {
-        return String(str || '')
+        return this.decodeHtmlEntities(str)
             .replace(/&/g, '&amp;')
             .replace(/</g, '&lt;')
             .replace(/>/g, '&gt;')
