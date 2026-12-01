@@ -5,7 +5,7 @@
  * 1. Validar autenticación de Google y verificar acceso de nivel Admin.
  * 2. Interfaz de Pedidos Live: Swappear entre eventos, marcar como reproducida, limpiar base.
  * 3. Interfaz de Eventos (CRUD): Crear, listar, editar y eliminar próximos eventos.
- * 4. Interfaz de Top 100: Configurar cierre UTC-4, autocompletar y gestionar canciones y auditar votos.
+ * 4. Interfaz de Top 100: Configurar cierre UTC-4, carga individual y por lote, moderar propuestas y auditar votos.
  */
 
 import { ICONS } from './config/assets.js';
@@ -78,6 +78,27 @@ class AdminApp {
         this.topProposalsBox = document.getElementById('top-proposals-box');
         this.topProposalsCount = document.getElementById('top-proposals-count');
         this.topProposalsList = document.getElementById('top-proposals-list');
+
+        // Carga Masiva por Lote (Top 100)
+        this.bulkItems = [];
+        this.bulkAborted = false;
+        this.isBulkExtracting = false;
+        this.topBulkUrls = document.getElementById('top-bulk-urls');
+        this.btnBulkExtract = document.getElementById('btn-bulk-extract');
+        this.btnBulkCancel = document.getElementById('btn-bulk-cancel');
+        this.topBulkProgressBox = document.getElementById('top-bulk-progress-box');
+        this.topBulkProgressText = document.getElementById('top-bulk-progress-text');
+        this.topBulkProgressPct = document.getElementById('top-bulk-progress-pct');
+        this.topBulkProgressBar = document.getElementById('top-bulk-progress-bar');
+        this.topBulkErrorsBox = document.getElementById('top-bulk-errors-box');
+        this.topBulkErrorsTitle = document.getElementById('top-bulk-errors-title');
+        this.topBulkErrorsList = document.getElementById('top-bulk-errors-list');
+        this.topBulkPreviewBox = document.getElementById('top-bulk-preview-box');
+        this.topBulkPreviewCount = document.getElementById('top-bulk-preview-count');
+        this.topBulkPreviewList = document.getElementById('top-bulk-preview-list');
+        this.btnBulkClear = document.getElementById('btn-bulk-clear');
+        this.btnBulkSave = document.getElementById('btn-bulk-save');
+        this.topBulkMsg = document.getElementById('top-bulk-msg');
 
         this.topAnomaliesBox = document.getElementById('top-anomalies-box');
         this.topAnomaliesList = document.getElementById('top-anomalies-list');
@@ -203,7 +224,7 @@ class AdminApp {
 
         this.topMiniatura.addEventListener('input', () => {
             const val = this.topMiniatura.value.trim();
-            this.topThumbPreview.src = val || '/img/djt-logo.jpg';
+            this.topThumbPreview.src = val || '/img/saoko_latino.png';
         });
 
         this.topSongForm.addEventListener('submit', (e) => {
@@ -214,6 +235,14 @@ class AdminApp {
         this.btnCancelTopSong.addEventListener('click', () => this.resetTopSongForm());
         this.refreshTop100Btn.addEventListener('click', () => this.fetchTop100());
         this.topAdminSearch.addEventListener('input', () => this.filterTopSongs());
+
+        // Eventos Carga Masiva por Lote
+        this.btnBulkExtract.addEventListener('click', () => this.extractBulkUrls());
+        this.btnBulkCancel.addEventListener('click', () => {
+            this.bulkAborted = true;
+        });
+        this.btnBulkClear.addEventListener('click', () => this.clearBulkState());
+        this.btnBulkSave.addEventListener('click', () => this.saveBulkSongs());
     }
 
     switchSection(activeTab, activeView) {
@@ -672,7 +701,7 @@ class AdminApp {
             this.topTitulo.value = meta.titulo || '';
             this.topArtista.value = meta.artista || '';
             this.topMiniatura.value = meta.miniatura || '';
-            this.topThumbPreview.src = meta.miniatura || '/img/djt-logo.jpg';
+            this.topThumbPreview.src = meta.miniatura || '/img/saoko_latino.png';
 
             // Asignamos automáticamente el enlace a su plataforma correspondiente
             if (meta.plataforma_principal === 'youtube') this.topUrlYoutube.value = meta.url_principal;
@@ -744,7 +773,7 @@ class AdminApp {
         this.topTitulo.value = song.titulo || '';
         this.topArtista.value = song.artista || '';
         this.topMiniatura.value = song.miniatura || '';
-        this.topThumbPreview.src = song.miniatura || '/img/djt-logo.jpg';
+        this.topThumbPreview.src = song.miniatura || '/img/saoko_latino.png';
         this.topUrlYoutube.value = song.url_youtube || '';
         this.topUrlYtmusic.value = song.url_ytmusic || '';
         this.topUrlSpotify.value = song.url_spotify || '';
@@ -761,7 +790,7 @@ class AdminApp {
         this.topSongForm.reset();
         this.topSongIdInput.value = '';
         this.topProposalIdInput.value = '';
-        this.topThumbPreview.src = '/img/djt-logo.jpg';
+        this.topThumbPreview.src = '/img/saoko_latino.png';
         this.topSongFormTitle.textContent = 'Agregar Canción al Top 100';
         this.btnSubmitTopSong.textContent = 'Agregar al Top 100';
         this.btnSubmitTopSong.className = 'flex-[2] bg-white text-black font-black uppercase text-xs tracking-wider p-3 rounded active:scale-95 transition-transform';
@@ -803,17 +832,24 @@ class AdminApp {
         this.topProposalsList.innerHTML = '';
 
         proposals.forEach(prop => {
+            const isManual = (prop.url_principal || '').includes('/results?search_query=');
+            const platformTag = isManual ? 'MANUAL' : this.escapeHtml(prop.plataforma_principal).toUpperCase();
+            const linkTitle = isManual ? 'Buscar propuesta en YouTube' : 'Escuchar propuesta';
+
             const li = document.createElement('li');
             li.className = 'flex flex-col gap-2.5 bg-zinc-950 border border-zinc-800 p-3 rounded-xl';
             li.innerHTML = `
                 <div class="flex items-center gap-3">
-                    <a href="${this.escapeHtml(prop.url_principal)}" target="_blank" rel="noopener noreferrer" class="shrink-0" title="Escuchar propuesta">
-                        <img src="${this.escapeHtml(prop.miniatura || '/img/djt-logo.jpg')}" alt="Cover" loading="lazy" class="w-12 h-12 rounded object-cover bg-black border border-zinc-800">
+                    <a href="${this.escapeHtml(prop.url_principal)}" target="_blank" rel="noopener noreferrer" class="shrink-0" title="${linkTitle}">
+                        <img src="${this.escapeHtml(prop.miniatura || '/img/saoko_latino.png')}" alt="Cover" loading="lazy" class="w-12 h-12 rounded object-cover bg-black border border-zinc-800">
                     </a>
                     <div class="flex-1 min-w-0">
                         <a href="${this.escapeHtml(prop.url_principal)}" target="_blank" rel="noopener noreferrer" class="text-xs font-bold text-white hover:text-[#e3bb3e] transition-colors truncate block">${this.escapeHtml(prop.titulo)}</a>
                         <p class="text-[10px] text-zinc-400 truncate">${this.escapeHtml(prop.artista)}</p>
-                        <p class="text-[9px] text-[#e3bb3e] mt-0.5 truncate">Propuesta por: ${this.escapeHtml(prop.proponente_nombre || prop.proponente_email || 'Usuario')} · ${this.escapeHtml(prop.plataforma_principal).toUpperCase()}</p>
+                        <div class="flex items-center gap-1.5 mt-0.5">
+                            <p class="text-[9px] text-[#e3bb3e] truncate">Propuesta por: ${this.escapeHtml(prop.proponente_nombre || prop.proponente_email || 'Usuario')} · ${platformTag}</p>
+                            ${isManual ? '<span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300 text-[8px] font-black uppercase tracking-wider shrink-0">Sin enlace</span>' : ''}
+                        </div>
                     </div>
                 </div>
                 <div class="flex gap-2">
@@ -842,9 +878,10 @@ class AdminApp {
         this.topTitulo.value = prop.titulo || '';
         this.topArtista.value = prop.artista || '';
         this.topMiniatura.value = prop.miniatura || '';
-        this.topThumbPreview.src = prop.miniatura || '/img/djt-logo.jpg';
+        this.topThumbPreview.src = prop.miniatura || '/img/saoko_latino.png';
 
-        if (prop.plataforma_principal === 'youtube') this.topUrlYoutube.value = prop.url_principal;
+        const isManual = (prop.url_principal || '').includes('/results?search_query=');
+        if (prop.plataforma_principal === 'youtube' && !isManual) this.topUrlYoutube.value = prop.url_principal;
         if (prop.plataforma_principal === 'ytmusic') this.topUrlYtmusic.value = prop.url_principal;
         if (prop.plataforma_principal === 'spotify') this.topUrlSpotify.value = prop.url_principal;
 
@@ -905,6 +942,267 @@ class AdminApp {
         }
     }
 
+    // ==========================================
+    // CARGA MASIVA POR LOTE (LISTA DE LINKS)
+    // ==========================================
+    generateFingerprint(titulo, artista) {
+        const raw = `${titulo || ''} ${artista || ''}`.toLowerCase();
+        const sinParentesis = raw.replace(/\[.*?\]|\(.*?\)/g, '');
+        const sinBasura = sinParentesis.replace(/\b(official video|video oficial|oficial|official|remix|feat\.?|ft\.?|lyric|topic|vevo)\b/g, '');
+        return sinBasura
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/[^a-z0-9]/g, '');
+    }
+
+    parseBulkUrls(rawText) {
+        const matches = String(rawText || '').match(/https?:\/\/[^\s]+/gi) || [];
+        return [...new Set(matches.map(u => u.trim()))];
+    }
+
+    clearBulkState() {
+        this.bulkItems = [];
+        this.topBulkPreviewList.innerHTML = '';
+        this.topBulkPreviewBox.classList.add('hidden');
+        this.topBulkPreviewBox.classList.remove('flex');
+        this.topBulkErrorsBox.classList.add('hidden');
+        this.topBulkErrorsList.innerHTML = '';
+        this.topBulkProgressBox.classList.add('hidden');
+        this.topBulkProgressBox.classList.remove('flex');
+    }
+
+    async extractBulkUrls() {
+        if (this.isBulkExtracting) return;
+
+        const urls = this.parseBulkUrls(this.topBulkUrls.value);
+        if (urls.length === 0) {
+            this.showInlineMsg(this.topBulkMsg, 'Pega al menos un enlace válido de Spotify, YouTube o YT Music.', 'error');
+            return;
+        }
+
+        if (urls.length > 200) {
+            this.showInlineMsg(this.topBulkMsg, 'Procesa máximo 200 enlaces por lote.', 'error');
+            return;
+        }
+
+        this.clearBulkState();
+        this.isBulkExtracting = true;
+        this.bulkAborted = false;
+
+        this.btnBulkExtract.disabled = true;
+        this.btnBulkExtract.classList.add('opacity-50');
+        this.btnBulkCancel.classList.remove('hidden');
+        this.topBulkProgressBox.classList.remove('hidden');
+        this.topBulkProgressBox.classList.add('flex');
+
+        // Huellas existentes para avisar duplicados antes de guardar
+        const existingSet = new Set(
+            this.topSongsCache.map(s => this.generateFingerprint(s.titulo, s.artista))
+        );
+        const batchSet = new Set();
+
+        const results = [];
+        const errors = [];
+        let completed = 0;
+        let nextIndex = 0;
+        let authFailed = false;
+
+        const updateProgress = () => {
+            const pct = Math.round((completed / urls.length) * 100);
+            this.topBulkProgressText.textContent = `Procesando ${completed} / ${urls.length}...`;
+            this.topBulkProgressPct.textContent = `${pct}%`;
+            this.topBulkProgressBar.style.width = `${pct}%`;
+        };
+
+        updateProgress();
+
+        const worker = async () => {
+            while (!this.bulkAborted && !authFailed) {
+                const idx = nextIndex;
+                nextIndex += 1;
+                if (idx >= urls.length) break;
+
+                const url = urls[idx];
+                try {
+                    const res = await fetch('/api/ranking', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Authorization': `Bearer ${this.token}`
+                        },
+                        body: JSON.stringify({ action: 'extract', url })
+                    });
+
+                    if (this.handleApiError(res)) {
+                        authFailed = true;
+                        break;
+                    }
+
+                    const data = await res.json();
+                    if (!res.ok || !data.success || !data.metadata) {
+                        errors.push({ url, error: data.error || 'No se pudo leer la metadata.' });
+                    } else {
+                        const meta = data.metadata;
+                        const fp = this.generateFingerprint(meta.titulo, meta.artista);
+                        const isDuplicate = existingSet.has(fp) || batchSet.has(fp);
+                        batchSet.add(fp);
+
+                        results.push({
+                            order: idx,
+                            selected: !isDuplicate,
+                            isDuplicate,
+                            titulo: meta.titulo || '',
+                            artista: meta.artista || 'Desconocido',
+                            miniatura: meta.miniatura || null,
+                            plataforma_principal: meta.plataforma_principal,
+                            url_principal: meta.url_principal
+                        });
+                    }
+                } catch {
+                    errors.push({ url, error: 'Error de red al consultar este enlace.' });
+                } finally {
+                    completed += 1;
+                    updateProgress();
+                }
+            }
+        };
+
+        // 3 peticiones en paralelo para equilibrio entre velocidad y estabilidad
+        const concurrency = Math.min(3, urls.length);
+        await Promise.all(Array.from({ length: concurrency }, () => worker()));
+
+        this.isBulkExtracting = false;
+        this.btnBulkExtract.disabled = false;
+        this.btnBulkExtract.classList.remove('opacity-50');
+        this.btnBulkCancel.classList.add('hidden');
+
+        if (authFailed) return;
+
+        results.sort((a, b) => a.order - b.order);
+        this.bulkItems = results;
+
+        this.topBulkProgressText.textContent = this.bulkAborted
+            ? `Proceso detenido en ${completed} / ${urls.length}.`
+            : `Extracción completa: ${results.length} listas, ${errors.length} con error.`;
+
+        if (errors.length > 0) {
+            this.topBulkErrorsBox.classList.remove('hidden');
+            this.topBulkErrorsTitle.textContent = `Enlaces con error (${errors.length})`;
+            this.topBulkErrorsList.innerHTML = errors.map(err => `
+                <li class="truncate">
+                    <span class="text-red-400 font-semibold">${this.escapeHtml(err.error)}</span>
+                    <span class="text-zinc-500"> · ${this.escapeHtml(err.url)}</span>
+                </li>
+            `).join('');
+        }
+
+        if (this.bulkItems.length > 0) {
+            this.renderBulkPreview();
+        } else {
+            this.showInlineMsg(this.topBulkMsg, 'No se pudo extraer ninguna canción válida del lote.', 'error');
+        }
+    }
+
+    renderBulkPreview() {
+        this.topBulkPreviewBox.classList.remove('hidden');
+        this.topBulkPreviewBox.classList.add('flex');
+        this.topBulkPreviewList.innerHTML = '';
+
+        this.bulkItems.forEach((item, index) => {
+            const li = document.createElement('li');
+            li.className = `flex items-center gap-2.5 bg-zinc-950 border p-2.5 rounded-lg ${
+                item.isDuplicate ? 'border-yellow-700/50 opacity-75' : 'border-zinc-800'
+            }`;
+
+            li.innerHTML = `
+                <input type="checkbox" ${item.selected ? 'checked' : ''} class="bulk-check w-4 h-4 accent-[#e3bb3e] shrink-0">
+                <img src="${this.escapeHtml(item.miniatura || '/img/saoko_latino.png')}" alt="Cover" loading="lazy" class="w-10 h-10 rounded object-cover bg-black shrink-0 border border-zinc-800">
+                <div class="flex-1 min-w-0 flex flex-col gap-1">
+                    <input type="text" value="${this.escapeHtml(item.titulo)}" placeholder="Título" class="bulk-title w-full bg-zinc-900 border border-zinc-800 rounded px-2 py-1 text-xs text-white focus:border-[#e3bb3e] outline-none">
+                    <div class="flex items-center gap-2">
+                        <input type="text" value="${this.escapeHtml(item.artista)}" placeholder="Artista" class="bulk-artist flex-1 min-w-0 bg-zinc-900 border border-zinc-800 rounded px-2 py-1 text-[11px] text-zinc-300 focus:border-[#e3bb3e] outline-none">
+                        <span class="text-[9px] font-bold uppercase text-zinc-500 shrink-0">${this.escapeHtml(item.plataforma_principal)}</span>
+                        ${item.isDuplicate ? '<span class="px-1.5 py-0.5 rounded bg-yellow-500/15 text-[#e3bb3e] text-[9px] font-black uppercase shrink-0">Ya existe</span>' : ''}
+                    </div>
+                </div>
+            `;
+
+            li.querySelector('.bulk-check').addEventListener('change', (e) => {
+                this.bulkItems[index].selected = e.target.checked;
+                this.updateBulkSaveCount();
+            });
+            li.querySelector('.bulk-title').addEventListener('input', (e) => {
+                this.bulkItems[index].titulo = e.target.value;
+            });
+            li.querySelector('.bulk-artist').addEventListener('input', (e) => {
+                this.bulkItems[index].artista = e.target.value;
+            });
+
+            this.topBulkPreviewList.appendChild(li);
+        });
+
+        this.updateBulkSaveCount();
+    }
+
+    updateBulkSaveCount() {
+        const selectedCount = this.bulkItems.filter(i => i.selected).length;
+        const dupCount = this.bulkItems.filter(i => i.isDuplicate).length;
+        this.topBulkPreviewCount.textContent = `Vista previa: ${selectedCount} seleccionadas de ${this.bulkItems.length}${dupCount > 0 ? ` (${dupCount} ya en lista)` : ''}`;
+        this.btnBulkSave.disabled = selectedCount === 0;
+        this.btnBulkSave.textContent = `Guardar ${selectedCount} en Top 100`;
+    }
+
+    async saveBulkSongs() {
+        const toSave = this.bulkItems
+            .filter(item => item.selected)
+            .map(item => ({
+                titulo: item.titulo.trim(),
+                artista: item.artista.trim() || 'Desconocido',
+                miniatura: item.miniatura,
+                url_principal: item.url_principal
+            }));
+
+        if (toSave.length === 0) return;
+
+        this.btnBulkSave.disabled = true;
+        this.btnBulkSave.textContent = 'Guardando lote...';
+
+        try {
+            const res = await fetch('/api/ranking', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${this.token}`
+                },
+                body: JSON.stringify({
+                    action: 'bulk_create_songs',
+                    slug: this.topSlug,
+                    songs: toSave
+                })
+            });
+
+            if (this.handleApiError(res)) return;
+            const data = await res.json();
+
+            if (!res.ok || !data.success) {
+                this.showInlineMsg(this.topBulkMsg, data.error || 'No se pudo guardar el lote.', 'error');
+                this.updateBulkSaveCount();
+                return;
+            }
+
+            const dupText = data.skippedDuplicates > 0 ? ` · ${data.skippedDuplicates} duplicadas omitidas` : '';
+            const errText = data.errors && data.errors.length > 0 ? ` · ${data.errors.length} con error` : '';
+            this.topBulkUrls.value = '';
+            this.clearBulkState();
+            this.showInlineMsg(this.topBulkMsg, `Lote guardado: ${data.inserted} canciones agregadas${dupText}${errText}.`, 'success');
+            this.fetchTop100();
+        } catch (error) {
+            console.error('Error guardando lote Top 100:', error);
+            this.showInlineMsg(this.topBulkMsg, 'Error de conexión al guardar el lote.', 'error');
+            this.updateBulkSaveCount();
+        }
+    }
+
     filterTopSongs() {
         const query = (this.topAdminSearch.value || '').trim().toLowerCase();
         const filtered = query
@@ -932,7 +1230,7 @@ class AdminApp {
             li.innerHTML = `
                 <span class="w-7 text-center text-xs font-black text-[#e3bb3e] shrink-0">#${song.posicion}</span>
                 <a href="${this.escapeHtml(song.url_principal)}" target="_blank" rel="noopener noreferrer" class="shrink-0">
-                    <img src="${this.escapeHtml(song.miniatura || '/img/djt-logo.jpg')}" alt="Cover" loading="lazy" class="w-11 h-11 rounded object-cover bg-black border border-zinc-800">
+                    <img src="${this.escapeHtml(song.miniatura || '/img/saoko_latino.png')}" alt="Cover" loading="lazy" class="w-11 h-11 rounded object-cover bg-black border border-zinc-800">
                 </a>
                 <div class="flex-1 min-w-0">
                     <h3 class="text-xs font-bold text-white truncate">${this.escapeHtml(song.titulo)}</h3>

@@ -1,9 +1,9 @@
 // Ruta: functions/api/ranking.js
 // Que es: API REST para gestionar el Top 100 de canciones de cada edicion.
 // Responsabilidades:
-// 1. Servir el listado del Top 100 ocultando conteos mientras la votacion siga abierta (UTC-4).
-// 2. Registrar votos atomicos (1 a 10 canciones, 1 vez por usuario y edicion) con Turnstile y devolver snapshot unico.
-// 3. Proveer endpoints de administracion: extraccion de metadata, CRUD de canciones, fecha de cierre y auditoria IP.
+// 1. Servir el listado del Top 100 ocultando conteos mientras la votacion siga abierta (UTC-4) y proxiar portadas para Canvas.
+// 2. Registrar votos atomicos (1 a 10 canciones, 1 vez por edicion) y propuestas de usuarios por enlace o manual (maximo 3 por edicion).
+// 3. Proveer endpoints de administracion: extraccion de metadata, CRUD individual y por lote, moderacion de propuestas, cierre y auditoria IP.
 
 import { getDB } from '../_shared/db.js';
 import { extractMetadata } from '../_shared/metadata.js';
@@ -11,6 +11,19 @@ import { extractMetadata } from '../_shared/metadata.js';
 const DEFAULT_SLUG = 'top-100-2026';
 const TOP_RESULTS_LIMIT = 100;
 const MAX_PROPOSALS_PER_USER = 3;
+const ALLOWED_COVER_DOMAINS = [
+    'scdn.co',
+    'spotifycdn.com',
+    'ytimg.com',
+    'img.youtube.com',
+    'googleusercontent.com',
+    'ggpht.com'
+];
+
+function isAllowedCoverHost(hostname) {
+    const host = String(hostname || '').toLowerCase();
+    return ALLOWED_COVER_DOMAINS.some(domain => host === domain || host.endsWith(`.${domain}`));
+}
 
 function jsonResponse(payload, status = 200) {
     return new Response(JSON.stringify(payload), {
@@ -133,10 +146,51 @@ async function verifyTurnstile(token, ip, env) {
 export async function onRequestGet(context) {
     try {
         const { request, env, data } = context;
-        const db = getDB(env);
         const url = new URL(request.url);
-        const slug = url.searchParams.get('slug') || DEFAULT_SLUG;
         const mode = url.searchParams.get('mode') || 'public';
+
+        // Proxy seguro de portadas oficiales para renderizado limpio en Canvas (sin CORS)
+        if (mode === 'cover') {
+            const rawCover = url.searchParams.get('url') || '';
+            let parsedCover;
+            try {
+                parsedCover = new URL(rawCover);
+            } catch {
+                return new Response('URL invalida', { status: 400 });
+            }
+
+            if (parsedCover.protocol === 'http:') {
+                parsedCover.protocol = 'https:';
+            }
+
+            if (parsedCover.protocol !== 'https:' || !isAllowedCoverHost(parsedCover.hostname)) {
+                return new Response('Dominio de portada no permitido', { status: 403 });
+            }
+
+            const upstream = await fetch(parsedCover.toString(), {
+                headers: { 'User-Agent': 'Mozilla/5.0' }
+            });
+            if (!upstream.ok) {
+                return new Response('No se pudo obtener la portada', { status: 502 });
+            }
+
+            const contentType = upstream.headers.get('content-type') || 'image/jpeg';
+            if (!contentType.startsWith('image/')) {
+                return new Response('Contenido no valido', { status: 400 });
+            }
+
+            return new Response(upstream.body, {
+                status: 200,
+                headers: {
+                    'Content-Type': contentType,
+                    'Cache-Control': 'public, max-age=86400',
+                    'Access-Control-Allow-Origin': '*'
+                }
+            });
+        }
+
+        const db = getDB(env);
+        const slug = url.searchParams.get('slug') || DEFAULT_SLUG;
 
         const edition = await getEdition(db, slug);
         if (!edition) {
@@ -237,6 +291,7 @@ export async function onRequestGet(context) {
                     SELECT cancion_id
                     FROM ranking_votos
                     WHERE edicion_id = ? AND usuario_id = ?
+                    ORDER BY id ASC
                 `).bind(edition.id, data.user.google_id).all();
 
                 votedSongIds = (userVotes.results || []).map(v => v.cancion_id);
@@ -506,9 +561,38 @@ export async function onRequestPost(context) {
                 }, 400);
             }
 
-            const cleanUrl = validateTrackUrl(body.url);
-            const meta = await extractMetadata(cleanUrl);
-            const platform = detectPlatformFromUrl(cleanUrl) || meta.plataforma;
+            const isManual = body.mode === 'manual';
+            let cleanUrl = '';
+            let meta = null;
+            let platform = 'youtube';
+
+            if (isManual) {
+                const rawTitulo = String(body.titulo || '').trim();
+                const rawArtista = String(body.artista || '').trim();
+
+                if (!rawTitulo || !rawArtista) {
+                    return jsonResponse({
+                        success: false,
+                        error: 'Debes escribir el nombre de la cancion y el artista.'
+                    }, 400);
+                }
+
+                if (rawTitulo.length > 150 || rawArtista.length > 150) {
+                    return jsonResponse({
+                        success: false,
+                        error: 'El titulo y el artista no pueden superar los 150 caracteres.'
+                    }, 400);
+                }
+
+                meta = await extractMetadata({ mode: 'manual', titulo: rawTitulo, artista: rawArtista });
+                cleanUrl = meta.url_original;
+                platform = 'youtube';
+            } else {
+                cleanUrl = validateTrackUrl(body.url);
+                meta = await extractMetadata(cleanUrl);
+                platform = detectPlatformFromUrl(cleanUrl) || meta.plataforma;
+            }
+
             const titulo = String(meta.titulo || '').trim();
             const artista = String(meta.artista || 'Desconocido').trim() || 'Desconocido';
             const huella = generarHuella(titulo, artista);
@@ -609,7 +693,8 @@ export async function onRequestPost(context) {
             let urlYtmusic = validateTrackUrl(body.url_ytmusic, 'ytmusic');
             let urlSpotify = validateTrackUrl(body.url_spotify, 'spotify');
 
-            if (plataformaPrincipal === 'youtube' && !urlYoutube) urlYoutube = urlPrincipal;
+            const isManualSearch = urlPrincipal.includes('/results?search_query=');
+            if (plataformaPrincipal === 'youtube' && !urlYoutube && !isManualSearch) urlYoutube = urlPrincipal;
             if (plataformaPrincipal === 'ytmusic' && !urlYtmusic) urlYtmusic = urlPrincipal;
             if (plataformaPrincipal === 'spotify' && !urlSpotify) urlSpotify = urlPrincipal;
 
@@ -682,7 +767,8 @@ export async function onRequestPost(context) {
                 return jsonResponse({ success: false, error: 'Propuesta no encontrada o ya procesada.' }, 404);
             }
 
-            const urlYoutube = proposal.plataforma_principal === 'youtube' ? proposal.url_principal : null;
+            const isManualSearch = proposal.url_principal.includes('/results?search_query=');
+            const urlYoutube = (proposal.plataforma_principal === 'youtube' && !isManualSearch) ? proposal.url_principal : null;
             const urlYtmusic = proposal.plataforma_principal === 'ytmusic' ? proposal.url_principal : null;
             const urlSpotify = proposal.plataforma_principal === 'spotify' ? proposal.url_principal : null;
 
@@ -733,6 +819,99 @@ export async function onRequestPost(context) {
             `).bind(proposalId).run();
 
             return jsonResponse({ success: true });
+        }
+
+        // ACCION 7: CARGA MASIVA POR LOTE (Solo Admin)
+        if (action === 'bulk_create_songs') {
+            const edition = await getEdition(db, body.slug);
+            if (!edition) {
+                return jsonResponse({ success: false, error: 'Edicion no encontrada.' }, 404);
+            }
+
+            if (!Array.isArray(body.songs) || body.songs.length === 0) {
+                return jsonResponse({ success: false, error: 'Debes enviar al menos una cancion en el lote.' }, 400);
+            }
+
+            if (body.songs.length > 200) {
+                return jsonResponse({ success: false, error: 'El lote no puede superar 200 canciones por envio.' }, 400);
+            }
+
+            const existingRes = await db.prepare(`
+                SELECT huella_unica FROM ranking_canciones WHERE edicion_id = ?
+            `).bind(edition.id).all();
+            const existingHuellas = new Set((existingRes.results || []).map(r => r.huella_unica));
+
+            const statements = [];
+            let skippedDuplicates = 0;
+            const errors = [];
+
+            for (let i = 0; i < body.songs.length; i += 1) {
+                const item = body.songs[i] || {};
+                const titulo = String(item.titulo || '').trim();
+                const artista = String(item.artista || 'Desconocido').trim() || 'Desconocido';
+
+                if (!titulo) {
+                    errors.push({ index: i, titulo: item.url_principal || 'Sin titulo', error: 'Titulo vacio.' });
+                    continue;
+                }
+
+                let urlPrincipal;
+                try {
+                    urlPrincipal = validateTrackUrl(item.url_principal);
+                } catch (err) {
+                    errors.push({ index: i, titulo, error: err.message });
+                    continue;
+                }
+
+                const plataformaPrincipal = detectPlatformFromUrl(urlPrincipal);
+                const huella = generarHuella(titulo, artista);
+
+                if (!huella) {
+                    errors.push({ index: i, titulo, error: 'Titulo o artista invalido.' });
+                    continue;
+                }
+
+                if (existingHuellas.has(huella)) {
+                    skippedDuplicates += 1;
+                    continue;
+                }
+
+                existingHuellas.add(huella);
+
+                const isManualSearch = urlPrincipal.includes('/results?search_query=');
+                const urlYoutube = (plataformaPrincipal === 'youtube' && !isManualSearch) ? urlPrincipal : null;
+                const urlYtmusic = plataformaPrincipal === 'ytmusic' ? urlPrincipal : null;
+                const urlSpotify = plataformaPrincipal === 'spotify' ? urlPrincipal : null;
+                const miniatura = item.miniatura ? String(item.miniatura).trim() : null;
+
+                statements.push(
+                    db.prepare(`
+                        INSERT OR IGNORE INTO ranking_canciones (
+                            edicion_id, titulo, artista, miniatura,
+                            plataforma_principal, url_principal,
+                            url_youtube, url_ytmusic, url_spotify, huella_unica
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    `).bind(
+                        edition.id, titulo, artista, miniatura,
+                        plataformaPrincipal, urlPrincipal,
+                        urlYoutube, urlYtmusic, urlSpotify, huella
+                    )
+                );
+            }
+
+            // Ejecutar en bloques seguros de 50 sentencias
+            const CHUNK_SIZE = 50;
+            for (let i = 0; i < statements.length; i += CHUNK_SIZE) {
+                await db.batch(statements.slice(i, i + CHUNK_SIZE));
+            }
+
+            return jsonResponse({
+                success: true,
+                inserted: statements.length,
+                skippedDuplicates,
+                errors
+            }, 201);
         }
 
         return jsonResponse({ success: false, error: 'Accion no reconocida.' }, 400);

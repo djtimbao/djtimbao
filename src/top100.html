@@ -39,7 +39,7 @@
                 <svg class="w-4 h-4 fill-current transform group-hover:-translate-x-0.5 transition-transform" viewBox="0 0 24 24"><path d="M21 11H6.414l5.293-5.293-1.414-1.414L2.586 12l7.707 7.707 1.414-1.414L6.414 13H21z"/></svg>
             </a>
 
-            <div id="header-logo" class="w-24 sm:w-28 text-[#e3bb3e] fill-current"></div>
+            <img src="/img/saoko_latino.png" alt="Saoko Latino" class="h-14 sm:h-16 w-auto object-contain">
             <h1 id="edition-title" class="text-xl sm:text-2xl font-black uppercase tracking-tight text-white mt-3 text-center">Top 100 - 2026</h1>
             <p id="edition-subtitle" class="text-xs text-zinc-400 text-center mt-1 max-w-md">
                 Elige entre 1 y 10 canciones favoritas. Toca cualquier tema para escucharlo antes de votar.
@@ -64,7 +64,13 @@
         </section>
 
         <!-- ALERTA POST-VOTO O MENSAJE GLOBAL -->
-        <section id="user-notice" class="hidden mt-4 rounded-xl border p-3.5 text-xs flex items-start gap-3"></section>
+        <section id="user-notice" class="hidden mt-4 rounded-xl border p-3.5 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3"></section>
+
+        <!-- ACLARATORIA DE REGLAS Y ORDEN DE VOTACION -->
+        <section id="voting-rules-box" class="mt-3 bg-zinc-900/60 border border-zinc-800/90 rounded-xl p-3.5 text-[11px] text-zinc-300 leading-relaxed flex flex-col gap-1">
+            <p><strong class="text-[#e3bb3e] uppercase">El orden de selección importa:</strong> la primera canción que elijas será tu <strong class="text-white">#1</strong>, la segunda tu <strong class="text-white">#2</strong>, y así hasta la <strong class="text-white">#10</strong>.</p>
+            <p><strong class="text-[#e3bb3e] uppercase">1 clic = 1 voto:</strong> cada tema seleccionado suma 1 voto por igual en el conteo general.</p>
+        </section>
 
         <!-- ACCESO DISCRETO PARA PROPONER CANCION -->
         <section id="propose-cta-bar" class="hidden mt-3 flex items-center justify-between gap-3 bg-zinc-900/50 border border-zinc-800/80 rounded-xl px-3.5 py-2.5">
@@ -222,11 +228,34 @@
                     <div id="propose-google-btn" class="min-h-[44px] flex items-center justify-center"></div>
                 </div>
 
-                <!-- Formulario de URL -->
-                <form id="propose-form" class="hidden flex-col gap-3">
-                    <div class="flex flex-col gap-1.5">
+                <!-- Formulario Dual: Link o Manual -->
+                <form id="propose-form" class="hidden flex-col gap-3" novalidate>
+                    <div class="flex p-1 bg-zinc-950 rounded-xl border border-zinc-800 w-full">
+                        <button type="button" id="tab-propose-link" class="flex-1 py-2 text-[10px] font-black uppercase tracking-wider rounded-lg bg-zinc-800 text-white transition-all">
+                            Pegar Link
+                        </button>
+                        <button type="button" id="tab-propose-manual" class="flex-1 py-2 text-[10px] font-black uppercase tracking-wider rounded-lg text-zinc-500 hover:text-zinc-300 transition-all">
+                            Escribir Nombre
+                        </button>
+                    </div>
+
+                    <!-- Modo Link -->
+                    <div id="propose-mode-link" class="flex flex-col gap-1.5">
                         <label for="propose-url" class="text-[10px] font-bold uppercase tracking-widest text-zinc-400">Enlace de Spotify, YouTube o YouTube Music</label>
-                        <input type="url" id="propose-url" placeholder="https://open.spotify.com/track/..." class="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-3 text-xs sm:text-sm text-white placeholder-zinc-600 focus:outline-none focus:border-[#e3bb3e] transition-colors" required>
+                        <input type="url" id="propose-url" placeholder="https://open.spotify.com/track/..." class="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-3 text-xs sm:text-sm text-white placeholder-zinc-600 focus:outline-none focus:border-[#e3bb3e] transition-colors">
+                    </div>
+
+                    <!-- Modo Manual -->
+                    <div id="propose-mode-manual" class="hidden flex-col gap-3">
+                        <div class="flex flex-col gap-1.5">
+                            <label for="propose-title" class="text-[10px] font-bold uppercase tracking-widest text-zinc-400">Nombre de la canción *</label>
+                            <input type="text" id="propose-title" maxlength="150" placeholder="Ej: La Rumba de Hoy" class="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-3 text-xs sm:text-sm text-white placeholder-zinc-600 focus:outline-none focus:border-[#e3bb3e] transition-colors">
+                        </div>
+                        <div class="flex flex-col gap-1.5">
+                            <label for="propose-artist" class="text-[10px] font-bold uppercase tracking-widest text-zinc-400">Artista / Orquesta *</label>
+                            <input type="text" id="propose-artist" maxlength="150" placeholder="Ej: Alexander Abreu y Havana D'Primera" class="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-3 text-xs sm:text-sm text-white placeholder-zinc-600 focus:outline-none focus:border-[#e3bb3e] transition-colors">
+                        </div>
+                        <p class="text-[10px] text-zinc-500">Usa esta opción si el tema aún no está publicado en plataformas digitales.</p>
                     </div>
 
                     <button type="submit" id="btn-submit-propose" class="w-full py-3.5 rounded-xl bg-[#e3bb3e] hover:bg-yellow-400 text-black font-black uppercase text-xs tracking-wider disabled:opacity-40 active:scale-[0.99] transition-all">
@@ -237,6 +266,43 @@
                 </form>
 
                 <p id="propose-feedback" class="hidden text-xs text-center font-medium rounded-lg p-2.5 border"></p>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL 5: COMPARTIR PLANTILLA DE VOTOS (1080x1440) -->
+    <div id="share-modal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-md items-center justify-center p-3 sm:p-4">
+        <div class="w-full max-w-md bg-zinc-900 border border-zinc-800 rounded-2xl max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
+            <div class="flex items-center justify-between p-4 border-b border-zinc-800">
+                <div>
+                    <h2 class="text-sm font-black uppercase tracking-wider text-white">Comparte tu Top 100</h2>
+                    <p class="text-[11px] text-zinc-400 mt-0.5">Formato listo para Instagram y WhatsApp (1080 × 1440)</p>
+                </div>
+                <button type="button" id="btn-close-share" class="w-8 h-8 rounded-lg bg-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center p-1.5 transition-colors" aria-label="Cerrar"></button>
+            </div>
+
+            <div class="p-4 overflow-y-auto flex-1 flex flex-col items-center justify-center bg-zinc-950/70">
+                <div id="share-loading" class="py-12 flex flex-col items-center gap-3 text-center">
+                    <div class="w-8 h-8 border-2 border-[#e3bb3e] border-t-transparent rounded-full animate-spin"></div>
+                    <p class="text-xs text-zinc-300 font-semibold">Generando tu plantilla...</p>
+                </div>
+
+                <img id="share-preview-img" src="" alt="Mi Top 100 - 2026" class="hidden w-full max-w-[290px] sm:max-w-[310px] aspect-[3/4] object-contain rounded-xl border border-zinc-800 shadow-2xl">
+                <p id="share-error" class="hidden text-xs text-red-400 text-center py-6"></p>
+            </div>
+
+            <div class="p-4 border-t border-zinc-800 bg-zinc-900 flex flex-col gap-2.5">
+                <div class="flex gap-2">
+                    <button type="button" id="btn-download-share" disabled class="flex-1 py-3 px-3 rounded-xl bg-[#e3bb3e] hover:bg-yellow-400 text-black font-black uppercase text-xs tracking-wider flex items-center justify-center gap-2 disabled:opacity-40 active:scale-[0.99] transition-all">
+                        <span id="icon-download-share" class="w-4 h-4 inline-block"></span>
+                        <span>Guardar imagen</span>
+                    </button>
+                    <button type="button" id="btn-native-share" disabled class="hidden flex-1 py-3 px-3 rounded-xl bg-white hover:bg-zinc-200 text-black font-black uppercase text-xs tracking-wider items-center justify-center gap-2 disabled:opacity-40 active:scale-[0.99] transition-all">
+                        <span id="icon-native-share" class="w-4 h-4 inline-block"></span>
+                        <span>Compartir</span>
+                    </button>
+                </div>
+                <p class="text-[10px] text-zinc-500 text-center">Guarda la imagen en tu galería para subirla a tus historias, posteos o estados.</p>
             </div>
         </div>
     </div>

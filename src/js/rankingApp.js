@@ -9,6 +9,9 @@
 
 import { ICONS } from './config/assets.js';
 import { getTurnstileSiteKey } from './config/env.js';
+import { generateShareCardBlob } from './components/ShareCard.js';
+
+const FALLBACK_COVER = '/img/saoko_latino.png';
 
 const GOOGLE_CLIENT_ID = '274539249936-hi50mbgmp0a20ldrp0thfvj96o8ulm93.apps.googleusercontent.com';
 const RANKING_SLUG = 'top-100-2026';
@@ -52,6 +55,7 @@ class RankingApp {
         this.countdownBox = document.getElementById('countdown-box');
         this.countdownText = document.getElementById('countdown-text');
         this.userNotice = document.getElementById('user-notice');
+        this.votingRulesBox = document.getElementById('voting-rules-box');
 
         // Controles y listado
         this.searchInput = document.getElementById('search-input');
@@ -101,10 +105,28 @@ class RankingApp {
         this.proposeAuthBox = document.getElementById('propose-auth-box');
         this.proposeGoogleBtn = document.getElementById('propose-google-btn');
         this.proposeForm = document.getElementById('propose-form');
+        this.tabProposeLink = document.getElementById('tab-propose-link');
+        this.tabProposeManual = document.getElementById('tab-propose-manual');
+        this.proposeModeLink = document.getElementById('propose-mode-link');
+        this.proposeModeManual = document.getElementById('propose-mode-manual');
         this.proposeUrlInput = document.getElementById('propose-url');
+        this.proposeTitleInput = document.getElementById('propose-title');
+        this.proposeArtistInput = document.getElementById('propose-artist');
         this.btnSubmitPropose = document.getElementById('btn-submit-propose');
         this.proposeFeedback = document.getElementById('propose-feedback');
+        this.proposeMode = 'link';
         this.isProposing = false;
+
+        // Modal de compartir plantilla (1080x1440)
+        this.shareModal = document.getElementById('share-modal');
+        this.btnCloseShare = document.getElementById('btn-close-share');
+        this.shareLoading = document.getElementById('share-loading');
+        this.sharePreviewImg = document.getElementById('share-preview-img');
+        this.shareError = document.getElementById('share-error');
+        this.btnDownloadShare = document.getElementById('btn-download-share');
+        this.btnNativeShare = document.getElementById('btn-native-share');
+        this.shareBlob = null;
+        this.shareBlobUrl = null;
 
         this.init();
     }
@@ -118,9 +140,6 @@ class RankingApp {
     }
 
     injectStaticIcons() {
-        const logo = document.getElementById('header-logo');
-        if (logo) logo.innerHTML = ICONS.djTimbaoLogo;
-
         const searchIcon = document.getElementById('search-icon');
         if (searchIcon) searchIcon.innerHTML = ICONS.search;
 
@@ -128,19 +147,38 @@ class RankingApp {
         if (this.btnCloseLogin) this.btnCloseLogin.innerHTML = ICONS.close;
         if (this.btnCloseSnapshotX) this.btnCloseSnapshotX.innerHTML = ICONS.close;
         if (this.btnClosePropose) this.btnClosePropose.innerHTML = ICONS.close;
+        if (this.btnCloseShare) this.btnCloseShare.innerHTML = ICONS.close;
 
         const plusIcon = document.getElementById('propose-plus-icon');
         if (plusIcon) plusIcon.innerHTML = ICONS.plus;
 
         const trophy = document.getElementById('snapshot-trophy-icon');
         if (trophy) trophy.innerHTML = ICONS.trophy;
+
+        const dlIcon = document.getElementById('icon-download-share');
+        if (dlIcon) dlIcon.innerHTML = ICONS.download;
+
+        const shIcon = document.getElementById('icon-native-share');
+        if (shIcon) shIcon.innerHTML = ICONS.share;
     }
 
     // ==========================================
     // UTILIDADES
     // ==========================================
+    decodeHtmlEntities(str) {
+        let text = String(str || '');
+        const parser = document.createElement('textarea');
+        for (let i = 0; i < 3; i += 1) {
+            parser.innerHTML = text;
+            const decoded = parser.value;
+            if (decoded === text) break;
+            text = decoded;
+        }
+        return text;
+    }
+
     escapeHtml(str) {
-        return String(str || '')
+        return this.decodeHtmlEntities(str)
             .replace(/&/g, '&amp;')
             .replace(/</g, '&lt;')
             .replace(/>/g, '&gt;')
@@ -163,7 +201,8 @@ class RankingApp {
         return ICONS.play;
     }
 
-    getPlatformLabel(platform) {
+    getPlatformLabel(platform, url = '') {
+        if (url && url.includes('/results?search_query=')) return 'Buscar en YouTube';
         if (platform === 'youtube') return 'YouTube';
         if (platform === 'ytmusic') return 'YT Music';
         if (platform === 'spotify') return 'Spotify';
@@ -404,10 +443,20 @@ class RankingApp {
         this.proposeModal.addEventListener('click', (e) => {
             if (e.target === this.proposeModal) this.closeProposeModal();
         });
+        this.tabProposeLink.addEventListener('click', () => this.setProposeMode('link'));
+        this.tabProposeManual.addEventListener('click', () => this.setProposeMode('manual'));
+
         this.proposeForm.addEventListener('submit', (e) => {
             e.preventDefault();
             this.submitProposal();
         });
+
+        this.btnCloseShare.addEventListener('click', () => this.closeShareModal());
+        this.shareModal.addEventListener('click', (e) => {
+            if (e.target === this.shareModal) this.closeShareModal();
+        });
+        this.btnDownloadShare.addEventListener('click', () => this.downloadShareImage());
+        this.btnNativeShare.addEventListener('click', () => this.nativeShareImage());
     }
 
     // ==========================================
@@ -512,6 +561,7 @@ class RankingApp {
             this.statusDetail.textContent = `Cierre: ${this.formatUtc4Date(this.edition.fecha_cierre_utc)} · ${this.totalParticipantes ?? 0} votantes`;
             this.countdownBox.classList.add('hidden');
             this.proposeCtaBar.classList.add('hidden');
+            this.votingRulesBox.classList.add('hidden');
         } else {
             this.editionSubtitle.textContent = `Elige entre 1 y ${maxVotos} canciones favoritas. Toca cualquier tema para escucharlo antes de votar.`;
             this.statusIcon.innerHTML = ICONS.clock;
@@ -519,22 +569,30 @@ class RankingApp {
             this.statusDetail.textContent = `Cierra el ${this.formatUtc4Date(this.edition.fecha_cierre_utc)}`;
             this.countdownBox.classList.remove('hidden');
             this.proposeCtaBar.classList.remove('hidden');
+            this.votingRulesBox.classList.remove('hidden');
         }
 
-        // Aviso si el usuario ya votó
+        // Aviso si el usuario ya votó (incluye acceso directo a Compartir)
         if (this.userState.hasVoted) {
             this.userNotice.classList.remove('hidden');
-            this.userNotice.className = 'mt-4 rounded-xl border border-[#e3bb3e]/40 bg-[#e3bb3e]/10 p-3.5 text-xs flex items-start gap-3 text-zinc-200';
+            this.userNotice.className = 'mt-4 rounded-xl border border-[#e3bb3e]/40 bg-[#e3bb3e]/10 p-3.5 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-zinc-200';
             this.userNotice.innerHTML = `
-                <span class="w-4 h-4 text-[#e3bb3e] shrink-0 mt-0.5">${ICONS.lock}</span>
-                <div>
-                    <p class="font-bold text-[#e3bb3e] uppercase tracking-wider text-[10px]">Voto registrado</p>
-                    <p class="mt-0.5 text-zinc-300">${this.edition.closed
-                        ? 'Tus elecciones están resaltadas en el ranking oficial.'
-                        : 'Tu voto definitivo ya fue guardado. Los resultados oficiales se revelarán automáticamente al cerrar la votación.'
-                    }</p>
+                <div class="flex items-start gap-3">
+                    <span class="w-4 h-4 text-[#e3bb3e] shrink-0 mt-0.5">${ICONS.lock}</span>
+                    <div>
+                        <p class="font-bold text-[#e3bb3e] uppercase tracking-wider text-[10px]">Voto registrado</p>
+                        <p class="mt-0.5 text-zinc-300">${this.edition.closed
+                            ? 'Tus elecciones están resaltadas en el ranking oficial.'
+                            : 'Tu voto definitivo ya fue guardado. Los resultados oficiales se revelarán automáticamente al cerrar la votación.'
+                        }</p>
+                    </div>
                 </div>
+                <button type="button" id="btn-share-notice" class="shrink-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#e3bb3e] hover:bg-yellow-400 text-black font-black uppercase text-[10px] tracking-wider active:scale-95 transition-all">
+                    <span class="w-3.5 h-3.5 inline-block">${ICONS.share}</span>
+                    <span>Compartir</span>
+                </button>
             `;
+            document.getElementById('btn-share-notice')?.addEventListener('click', () => this.openShareModal());
         } else {
             this.userNotice.classList.add('hidden');
         }
@@ -649,18 +707,25 @@ class RankingApp {
         `;
     }
 
+    getOrderedVotedSongs() {
+        const songMap = new Map(this.songs.map(s => [s.id, s]));
+        return (this.userState.votedSongIds || [])
+            .map(id => songMap.get(id))
+            .filter(Boolean);
+    }
+
     renderSongs() {
         const query = (this.searchInput.value || '').trim().toLowerCase();
-        const votedSet = new Set(this.userState.votedSongIds || []);
+        const votedIds = this.userState.votedSongIds || [];
+        const votedSet = new Set(votedIds);
+        const selectionOrder = [...this.selectedIds];
         const maxVotos = this.edition?.max_votos || 10;
         const limitReached = this.selectedIds.size >= maxVotos;
         const votingOpen = this.canVoteNow();
         const isClosed = Boolean(this.edition?.closed);
 
-        let list = this.displaySongs;
-        if (this.onlyMyVotes) {
-            list = list.filter(s => votedSet.has(s.id));
-        }
+        // En "Mis votos" respetamos el orden exacto de clic (#1 al #10)
+        let list = this.onlyMyVotes ? this.getOrderedVotedSongs() : this.displaySongs;
         if (query) {
             list = list.filter(s =>
                 (s.titulo || '').toLowerCase().includes(query) ||
@@ -668,11 +733,31 @@ class RankingApp {
             );
         }
 
-        this.songsCounter.textContent = list.length === this.songs.length
-            ? `${this.songs.length} canciones`
-            : `Mostrando ${list.length} de ${this.songs.length}`;
+        this.songsCounter.textContent = this.onlyMyVotes
+            ? `Tus ${list.length} canciones votadas (orden de elección)`
+            : list.length === this.songs.length
+                ? `${this.songs.length} canciones`
+                : `Mostrando ${list.length} de ${this.songs.length}`;
 
         this.songsList.innerHTML = '';
+
+        // Cabecera con botón Compartir dentro de la pestaña "Mis votos"
+        if (this.onlyMyVotes && this.userState.hasVoted) {
+            const shareHeader = document.createElement('li');
+            shareHeader.className = 'flex items-center justify-between gap-3 bg-zinc-900 border border-[#e3bb3e]/40 rounded-xl p-3 mb-1';
+            shareHeader.innerHTML = `
+                <div class="min-w-0">
+                    <p class="text-xs font-black text-white uppercase tracking-wider">Tu selección (#1 al #${votedIds.length})</p>
+                    <p class="text-[10px] text-zinc-400 mt-0.5">Descarga tu plantilla para Instagram o WhatsApp</p>
+                </div>
+                <button type="button" id="btn-share-my-votes" class="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#e3bb3e] hover:bg-yellow-400 text-black font-black uppercase text-[10px] tracking-wider active:scale-95 transition-all">
+                    <span class="w-3.5 h-3.5 inline-block">${ICONS.share}</span>
+                    <span>Compartir</span>
+                </button>
+            `;
+            shareHeader.querySelector('#btn-share-my-votes')?.addEventListener('click', () => this.openShareModal());
+            this.songsList.appendChild(shareHeader);
+        }
 
         if (this.songs.length === 0) {
             this.songsList.innerHTML = '<p class="text-xs text-zinc-500 text-center py-10">Aún no hay canciones cargadas en esta edición.</p>';
@@ -692,7 +777,10 @@ class RankingApp {
                 `;
                 document.getElementById('btn-propose-empty')?.addEventListener('click', () => this.openProposeModal());
             } else {
-                this.songsList.innerHTML = '<p class="text-xs text-zinc-500 text-center py-10">No se encontraron canciones con ese filtro.</p>';
+                const emptyMsg = document.createElement('p');
+                emptyMsg.className = 'text-xs text-zinc-500 text-center py-10';
+                emptyMsg.textContent = 'No se encontraron canciones con ese filtro.';
+                this.songsList.appendChild(emptyMsg);
             }
             return;
         }
@@ -703,6 +791,8 @@ class RankingApp {
         list.forEach((song) => {
             const isSelected = this.selectedIds.has(song.id);
             const isUserVoted = votedSet.has(song.id);
+            const selectedRank = isSelected ? selectionOrder.indexOf(song.id) + 1 : 0;
+            const votedRank = isUserVoted ? votedIds.indexOf(song.id) + 1 : 0;
 
             const li = document.createElement('li');
             li.className = `relative flex items-center gap-3 p-2.5 sm:p-3 rounded-xl border transition-all ${
@@ -711,9 +801,11 @@ class RankingApp {
                     : 'bg-zinc-900/60 border-zinc-800/80 hover:border-zinc-700'
             }`;
 
-            // Columna de posición (solo visible cuando cerró la votación)
+            // Columna de posición (en "Mis votos" muestra el orden de elección; al cierre muestra el puesto oficial)
             let rankHtml = '';
-            if (isClosed) {
+            if (this.onlyMyVotes && votedRank > 0) {
+                rankHtml = `<span class="w-7 text-center font-black shrink-0 tabular-nums text-[#e3bb3e] text-xs">#${votedRank}</span>`;
+            } else if (isClosed) {
                 const posColor = song.posicion === 1
                     ? 'text-[#e3bb3e] text-base'
                     : song.posicion <= 3
@@ -722,7 +814,7 @@ class RankingApp {
                 rankHtml = `<span class="w-7 text-center font-black shrink-0 tabular-nums ${posColor}">#${song.posicion}</span>`;
             }
 
-            // Bloque derecho: botón votar / insignia votada / conteo final
+            // Bloque derecho: botón votar con número de orden / insignia votada / conteo final
             let rightActionHtml = '';
             if (isClosed) {
                 const pct = Math.round(((song.votos_count || 0) / topVotes) * 100);
@@ -746,7 +838,7 @@ class RankingApp {
                                 : 'bg-zinc-950 text-zinc-200 border border-zinc-700 hover:border-[#e3bb3e] hover:text-[#e3bb3e]'
                     }">
                         ${isSelected
-                            ? `<span class="w-3.5 h-3.5 inline-block">${ICONS.check}</span><span>Elegida</span>`
+                            ? `<span class="w-3.5 h-3.5 inline-block">${ICONS.check}</span><span>#${selectedRank}</span>`
                             : '<span>Votar</span>'
                         }
                     </button>
@@ -755,21 +847,23 @@ class RankingApp {
                 rightActionHtml = `
                     <span class="shrink-0 px-2.5 py-1.5 rounded-lg bg-[#e3bb3e]/15 border border-[#e3bb3e]/40 text-[#e3bb3e] text-[10px] font-black uppercase tracking-wider flex items-center gap-1">
                         <span class="w-3 h-3 inline-block">${ICONS.check}</span>
-                        <span>Tu voto</span>
+                        <span>#${votedRank}</span>
                     </span>
                 `;
             }
 
             const votedPillClosed = isClosed && isUserVoted
-                ? '<span class="px-1.5 py-0.5 rounded bg-[#e3bb3e]/15 text-[#e3bb3e] text-[9px] font-black uppercase tracking-wider">Tu voto</span>'
+                ? `<span class="px-1.5 py-0.5 rounded bg-[#e3bb3e]/15 text-[#e3bb3e] text-[9px] font-black uppercase tracking-wider">Tu #${votedRank}</span>`
                 : '';
+
+            const platformLabel = this.getPlatformLabel(song.plataforma_principal, song.url_principal);
 
             // Clic en carátula o título/artista abre el enlace original desde donde se tomó la metadata
             li.innerHTML = `
                 ${rankHtml}
-                <a href="${this.escapeHtml(song.url_principal)}" target="_blank" rel="noopener noreferrer" class="flex items-center gap-3 flex-1 min-w-0 group" title="Escuchar en ${this.getPlatformLabel(song.plataforma_principal)}">
+                <a href="${this.escapeHtml(song.url_principal)}" target="_blank" rel="noopener noreferrer" class="flex items-center gap-3 flex-1 min-w-0 group" title="${platformLabel}">
                     <div class="relative w-12 h-12 sm:w-14 sm:h-14 rounded-lg overflow-hidden bg-black shrink-0 border border-zinc-800">
-                        <img src="${this.escapeHtml(song.miniatura || '/img/djt-logo.jpg')}" alt="${this.escapeHtml(song.titulo)}" loading="lazy" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300">
+                        <img src="${this.escapeHtml(song.miniatura || FALLBACK_COVER)}" alt="${this.escapeHtml(song.titulo)}" loading="lazy" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300">
                         <div class="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
                             <span class="w-5 h-5 text-[#e3bb3e]">${ICONS.play}</span>
                         </div>
@@ -780,7 +874,7 @@ class RankingApp {
                         <div class="flex items-center gap-2 mt-1">
                             <span class="inline-flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-zinc-500 group-hover:text-zinc-300 transition-colors">
                                 <span class="w-3 h-3 inline-block [&>svg]:w-full [&>svg]:h-full">${this.getPlatformIcon(song.plataforma_principal)}</span>
-                                <span>${this.getPlatformLabel(song.plataforma_principal)}</span>
+                                <span>${platformLabel}</span>
                             </span>
                             ${votedPillClosed}
                         </div>
@@ -882,7 +976,7 @@ class RankingApp {
             li.className = 'flex items-center gap-3 bg-zinc-950 border border-zinc-800 p-2.5 rounded-xl';
             li.innerHTML = `
                 <span class="text-[11px] font-black text-[#e3bb3e] w-5 text-center shrink-0">${idx + 1}.</span>
-                <img src="${this.escapeHtml(song.miniatura || '/img/djt-logo.jpg')}" alt="Cover" class="w-10 h-10 rounded object-cover bg-black shrink-0">
+                <img src="${this.escapeHtml(song.miniatura || FALLBACK_COVER)}" alt="Cover" class="w-10 h-10 rounded object-cover bg-black shrink-0">
                 <div class="flex-1 min-w-0">
                     <p class="text-xs font-bold text-white truncate">${this.escapeHtml(song.titulo)}</p>
                     <p class="text-[10px] text-zinc-400 truncate">${this.escapeHtml(song.artista)}</p>
@@ -1030,7 +1124,7 @@ class RankingApp {
             li.innerHTML = `
                 <span class="w-7 text-center text-xs font-black shrink-0 tabular-nums ${song.posicion <= 3 ? 'text-[#e3bb3e]' : 'text-zinc-500'}">#${song.posicion}</span>
                 <a href="${this.escapeHtml(song.url_principal)}" target="_blank" rel="noopener noreferrer" class="flex items-center gap-2.5 flex-1 min-w-0 group">
-                    <img src="${this.escapeHtml(song.miniatura || '/img/djt-logo.jpg')}" alt="Cover" loading="lazy" class="w-10 h-10 rounded object-cover bg-black shrink-0">
+                    <img src="${this.escapeHtml(song.miniatura || FALLBACK_COVER)}" alt="Cover" loading="lazy" class="w-10 h-10 rounded object-cover bg-black shrink-0">
                     <div class="flex-1 min-w-0">
                         <p class="text-xs font-bold text-white group-hover:text-[#e3bb3e] truncate transition-colors">${this.escapeHtml(song.titulo)}</p>
                         <p class="text-[10px] text-zinc-400 truncate">${this.escapeHtml(song.artista)}</p>
@@ -1083,6 +1177,30 @@ class RankingApp {
         this.hideProposeFeedback();
     }
 
+    setProposeMode(mode) {
+        this.proposeMode = mode === 'manual' ? 'manual' : 'link';
+        this.hideProposeFeedback();
+
+        const activeTab = 'flex-1 py-2 text-[10px] font-black uppercase tracking-wider rounded-lg bg-zinc-800 text-white transition-all';
+        const inactiveTab = 'flex-1 py-2 text-[10px] font-black uppercase tracking-wider rounded-lg text-zinc-500 hover:text-zinc-300 transition-all';
+
+        if (this.proposeMode === 'manual') {
+            this.tabProposeManual.className = activeTab;
+            this.tabProposeLink.className = inactiveTab;
+            this.proposeModeManual.classList.remove('hidden');
+            this.proposeModeManual.classList.add('flex');
+            this.proposeModeLink.classList.add('hidden');
+            this.proposeModeLink.classList.remove('flex');
+        } else {
+            this.tabProposeLink.className = activeTab;
+            this.tabProposeManual.className = inactiveTab;
+            this.proposeModeLink.classList.remove('hidden');
+            this.proposeModeLink.classList.add('flex');
+            this.proposeModeManual.classList.add('hidden');
+            this.proposeModeManual.classList.remove('flex');
+        }
+    }
+
     updateProposeModalState() {
         const used = this.userState.proposalsUsed || 0;
         const max = this.userState.maxProposals || 3;
@@ -1099,9 +1217,11 @@ class RankingApp {
 
             const locked = remaining === 0 || this.isProposing;
             this.proposeUrlInput.disabled = locked;
+            this.proposeTitleInput.disabled = locked;
+            this.proposeArtistInput.disabled = locked;
             this.btnSubmitPropose.disabled = locked;
             this.btnSubmitPropose.textContent = this.isProposing
-                ? 'Procesando enlace...'
+                ? (this.proposeMode === 'manual' ? 'Enviando propuesta...' : 'Procesando enlace...')
                 : remaining === 0
                     ? 'Cupo de propuestas completo'
                     : 'Enviar propuesta';
@@ -1132,27 +1252,43 @@ class RankingApp {
     async submitProposal() {
         if (this.isProposing || !this.token || !this.userState.authenticated) return;
 
-        const url = this.proposeUrlInput.value.trim();
-        if (!url) {
-            this.showProposeFeedback('Pega un enlace válido de Spotify, YouTube o YouTube Music.', 'error');
-            return;
-        }
+        let payload = { action: 'propose_song', slug: RANKING_SLUG };
 
-        const lower = url.toLowerCase();
-        const isSpotify = lower.includes('spotify.com');
-        const isYoutube = lower.includes('youtube.com') || lower.includes('youtu.be');
+        if (this.proposeMode === 'manual') {
+            const titulo = this.proposeTitleInput.value.trim();
+            const artista = this.proposeArtistInput.value.trim();
 
-        if (!isSpotify && !isYoutube) {
-            this.showProposeFeedback('Solo se admiten enlaces de Spotify, YouTube o YouTube Music.', 'error');
-            return;
-        }
-        if (isSpotify && !lower.includes('/track/')) {
-            this.showProposeFeedback('El enlace de Spotify debe ser de una sola canción (/track/).', 'error');
-            return;
-        }
-        if (isYoutube && (lower.includes('list=') || lower.includes('/playlist'))) {
-            this.showProposeFeedback('Envía el enlace de una canción individual, no de una playlist.', 'error');
-            return;
+            if (!titulo || !artista) {
+                this.showProposeFeedback('Escribe el nombre de la canción y el artista.', 'error');
+                return;
+            }
+
+            payload = { ...payload, mode: 'manual', titulo, artista };
+        } else {
+            const url = this.proposeUrlInput.value.trim();
+            if (!url) {
+                this.showProposeFeedback('Pega un enlace válido de Spotify, YouTube o YouTube Music.', 'error');
+                return;
+            }
+
+            const lower = url.toLowerCase();
+            const isSpotify = lower.includes('spotify.com');
+            const isYoutube = lower.includes('youtube.com') || lower.includes('youtu.be');
+
+            if (!isSpotify && !isYoutube) {
+                this.showProposeFeedback('Solo se admiten enlaces de Spotify, YouTube o YouTube Music.', 'error');
+                return;
+            }
+            if (isSpotify && !lower.includes('/track/')) {
+                this.showProposeFeedback('El enlace de Spotify debe ser de una sola canción (/track/).', 'error');
+                return;
+            }
+            if (isYoutube && (lower.includes('list=') || lower.includes('/playlist'))) {
+                this.showProposeFeedback('Envía el enlace de una canción individual, no de una playlist.', 'error');
+                return;
+            }
+
+            payload = { ...payload, mode: 'link', url };
         }
 
         this.isProposing = true;
@@ -1166,11 +1302,7 @@ class RankingApp {
                     'Content-Type': 'application/json',
                     'Authorization': `Bearer ${this.token}`
                 },
-                body: JSON.stringify({
-                    action: 'propose_song',
-                    slug: RANKING_SLUG,
-                    url
-                })
+                body: JSON.stringify(payload)
             });
 
             const data = await res.json();
@@ -1191,6 +1323,8 @@ class RankingApp {
 
             this.userState.proposalsUsed = data.proposalsUsed ?? ((this.userState.proposalsUsed || 0) + 1);
             this.proposeUrlInput.value = '';
+            this.proposeTitleInput.value = '';
+            this.proposeArtistInput.value = '';
             const label = data.proposal ? `"${data.proposal.titulo}" (${data.proposal.artista})` : 'Tu canción';
             this.showProposeFeedback(`Propuesta enviada: ${label}. Quedó pendiente de aprobación del DJ.`, 'success');
         } catch (error) {
@@ -1199,6 +1333,98 @@ class RankingApp {
         } finally {
             this.isProposing = false;
             this.updateProposeModalState();
+        }
+    }
+
+    // ==========================================
+    // MODAL DE COMPARTIR PLANTILLA (1080x1440)
+    // ==========================================
+    async openShareModal() {
+        const votedSongs = this.getOrderedVotedSongs();
+        if (!this.userState.hasVoted || votedSongs.length === 0) return;
+
+        if (this.shareBlobUrl) {
+            URL.revokeObjectURL(this.shareBlobUrl);
+            this.shareBlobUrl = null;
+        }
+        this.shareBlob = null;
+
+        this.shareLoading.classList.remove('hidden');
+        this.shareLoading.classList.add('flex');
+        this.sharePreviewImg.classList.add('hidden');
+        this.shareError.classList.add('hidden');
+        this.btnDownloadShare.disabled = true;
+        this.btnNativeShare.disabled = true;
+        this.btnNativeShare.classList.add('hidden');
+        this.btnNativeShare.classList.remove('flex');
+
+        this.shareModal.classList.remove('hidden');
+        this.shareModal.classList.add('flex');
+        document.body.classList.add('overflow-hidden');
+
+        try {
+            const blob = await generateShareCardBlob(votedSongs);
+            this.shareBlob = blob;
+            this.shareBlobUrl = URL.createObjectURL(blob);
+
+            this.sharePreviewImg.src = this.shareBlobUrl;
+            this.shareLoading.classList.add('hidden');
+            this.shareLoading.classList.remove('flex');
+            this.sharePreviewImg.classList.remove('hidden');
+
+            this.btnDownloadShare.disabled = false;
+
+            // Mostrar botón nativo de compartir solo si el dispositivo soporta envío de archivos (móvil)
+            const testFile = new File([blob], 'mi-top100-2026.png', { type: 'image/png' });
+            if (navigator.canShare && navigator.canShare({ files: [testFile] })) {
+                this.btnNativeShare.disabled = false;
+                this.btnNativeShare.classList.remove('hidden');
+                this.btnNativeShare.classList.add('flex');
+            }
+        } catch (error) {
+            console.error('Error generando plantilla para compartir:', error);
+            this.shareLoading.classList.add('hidden');
+            this.shareLoading.classList.remove('flex');
+            this.shareError.textContent = 'No se pudo generar la imagen. Intenta nuevamente.';
+            this.shareError.classList.remove('hidden');
+        }
+    }
+
+    closeShareModal() {
+        this.shareModal.classList.add('hidden');
+        this.shareModal.classList.remove('flex');
+        document.body.classList.remove('overflow-hidden');
+        this.sharePreviewImg.src = '';
+        if (this.shareBlobUrl) {
+            URL.revokeObjectURL(this.shareBlobUrl);
+            this.shareBlobUrl = null;
+        }
+        this.shareBlob = null;
+    }
+
+    downloadShareImage() {
+        if (!this.shareBlobUrl) return;
+        const link = document.createElement('a');
+        link.href = this.shareBlobUrl;
+        link.download = 'mi-top100-2026-djtimbao.png';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+    }
+
+    async nativeShareImage() {
+        if (!this.shareBlob) return;
+        try {
+            const file = new File([this.shareBlob], 'mi-top100-2026-djtimbao.png', { type: 'image/png' });
+            await navigator.share({
+                title: 'Mi Top 100 - 2026 | DJ Timbao',
+                text: 'Este es mi Top 100 de música cubana 2026. Vota tú también en djtimbao.com/top100',
+                files: [file]
+            });
+        } catch (err) {
+            if (err && err.name !== 'AbortError') {
+                console.error('Error al compartir imagen:', err);
+            }
         }
     }
 }
