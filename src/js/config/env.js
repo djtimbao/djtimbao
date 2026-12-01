@@ -3,7 +3,7 @@
  * • Que es: El "Cerebro Central" para la detección de entornos y asignación de infraestructura.
  * • Responsabilidades:
  *   1. Detectar automáticamente el entorno de ejecución (Dev, Test, Prod) basado en el hostname.
- *   2. Centralizar las URLs de servicios externos (Cloudflare R2 Buckets).
+ *   2. Centralizar las URLs y claves públicas de servicios externos (Cloudflare R2 y Turnstile).
  *   3. Aplicar el principio Fail-Fast frontend para configuraciones críticas.
  */
 
@@ -53,4 +53,16 @@ export function getBucketUrl() {
     
     // Entorno de desarrollo local y rama test (Nomenclatura alineada con wrangler.toml)
     return requireConfig('R2_PUBLIC_URL', 'https://assets-test.djtimbao.com');
+}
+
+// 5. Clave pública de Cloudflare Turnstile según entorno
+export function getTurnstileSiteKey() {
+    const currentEnv = getCurrentEnvironment();
+
+    if (currentEnv === ENV.DEV) {
+        // Clave de prueba oficial de Cloudflare para localhost (siempre aprueba)
+        return '1x00000000000000000000AA';
+    }
+
+    return requireConfig('TURNSTILE_SITE_KEY', '0x4AAAAAAGaFYTEylYBff8Aq');
 }

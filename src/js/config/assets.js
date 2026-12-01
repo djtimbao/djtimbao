@@ -58,7 +58,21 @@ export const ICONS = {
     ytMusic: `<svg viewBox="0 0 24 24" class="w-6 h-6 md:w-7 md:h-7 fill-current"><path d="M12 0C5.373 0 0 5.373 0 12s5.373 12 12 12 12-5.373 12-12S18.627 0 12 0zm0 19.166c-3.958 0-7.166-3.208-7.166-7.166S8.042 4.834 12 4.834s7.166 3.208 7.166 7.166-3.208 7.166-7.166 7.166zm-2.166-10.5v6.667L15.166 12l-5.332-3.334z"/></svg>`,
     spotify: `<svg viewBox="0 0 24 24" class="w-6 h-6 md:w-7 md:h-7 fill-current"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.24 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.6.18-1.2.72-1.38 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.239.54-.959.72-1.56.3z"/></svg>`,
     audioCom: `<svg viewBox="0 0 1200 1200" class="w-6 h-6 md:w-7 md:h-7 fill-current"><path d="M892,88H308c-121.5,0-220,98.5-220,220v584c0,121.5,98.5,220,220,220h584c121.5,0,220-98.5,220-220V308c0-121.5-98.5-220-220-220ZM487.94,943.8c-114.84,0-207.94-93.1-207.94-207.94s93.1-207.94,207.94-207.94,207.94,93.1,207.94,207.94-93.1,207.94-207.94,207.94ZM917.82,943.8L471.95,256.01h255.93l191.94,687.79h-2Z"/></svg>`,
-    djTimbaoLogo: `<svg viewBox="0 0 1876.19 856.22" class="w-full h-full fill-current"><path d="${ASSETS.LOGO_PATH}"/></svg>`
+    djTimbaoLogo: `<svg viewBox="0 0 1876.19 856.22" class="w-full h-full fill-current"><path d="${ASSETS.LOGO_PATH}"/></svg>`,
+    // Iconos de interfaz para Top 100 y Admin
+    search: `<svg viewBox="0 0 24 24" class="w-full h-full fill-current"><path d="M10 2a8 8 0 1 0 4.9 14.32l4.39 4.39 1.41-1.41-4.39-4.39A8 8 0 0 0 10 2zm0 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12z"/></svg>`,
+    clock: `<svg viewBox="0 0 24 24" class="w-full h-full fill-current"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 18a8 8 0 1 1 8-8 8 8 0 0 1-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></svg>`,
+    check: `<svg viewBox="0 0 24 24" class="w-full h-full fill-current"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>`,
+    close: `<svg viewBox="0 0 24 24" class="w-full h-full fill-current"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>`,
+    lock: `<svg viewBox="0 0 24 24" class="w-full h-full fill-current"><path d="M18 8h-1V6a5 5 0 0 0-10 0v2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2zm-6 9a2 2 0 1 1 2-2 2 2 0 0 1-2 2zm3.1-9H8.9V6a3.1 3.1 0 0 1 6.2 0z"/></svg>`,
+    play: `<svg viewBox="0 0 24 24" class="w-full h-full fill-current"><path d="M8 5v14l11-7z"/></svg>`,
+    trophy: `<svg viewBox="0 0 24 24" class="w-full h-full fill-current"><path d="M19 5h-2V3H7v2H5a2 2 0 0 0-2 2v1a5 5 0 0 0 4.39 4.96A5.01 5.01 0 0 0 11 15.9V19H8v2h8v-2h-3v-3.1a5.01 5.01 0 0 0 3.61-2.94A5 5 0 0 0 21 8V7a2 2 0 0 0-2-2zM5 8V7h2v3.82A3 3 0 0 1 5 8zm14 0a3 3 0 0 1-2 2.82V7h2z"/></svg>`,
+    trash: `<svg viewBox="0 0 24 24" class="w-full h-full fill-current"><path d="M3 6v18h18V6H3zm5 14c0 .552-.448 1-1 1s-1-.448-1-1V10c0-.552.448-1 1-1s1 .448 1 1v10zm5 0c0 .552-.448 1-1 1s-1-.448-1-1V10c0-.552.448-1 1-1s1 .448 1 1v10zm5 0c0 .552-.448 1-1 1s-1-.448-1-1V10c0-.552.448-1 1-1s1 .448 1 1v10zm4-18v2H2V2h5.711c.9 0 1.631-1.099 1.631-2h5.315c0 .901.73 2 1.631 2H22z"/></svg>`,
+    edit: `<svg viewBox="0 0 24 24" class="w-full h-full fill-current"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zm17.71-10.21a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>`,
+    spark: `<svg viewBox="0 0 24 24" class="w-full h-full fill-current"><path d="M12 2 9.8 8.2 3.5 10.5l6.3 2.3L12 19l2.2-6.2 6.3-2.3-6.3-2.3z"/></svg>`,
+    alert: `<svg viewBox="0 0 24 24" class="w-full h-full fill-current"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg>`,
+    externalLink: `<svg viewBox="0 0 24 24" class="w-full h-full fill-current"><path d="M14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7zm-2 16H5V7h7V5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7h-2v7h-5z"/></svg>`,
+    plus: `<svg viewBox="0 0 24 24" class="w-full h-full fill-current"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>`
 };
 
 // ========================
