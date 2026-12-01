@@ -224,7 +224,7 @@ class AdminApp {
 
         this.topMiniatura.addEventListener('input', () => {
             const val = this.topMiniatura.value.trim();
-            this.topThumbPreview.src = val || '/img/djt-logo.jpg';
+            this.topThumbPreview.src = val || '/img/saoko_latino.png';
         });
 
         this.topSongForm.addEventListener('submit', (e) => {
@@ -701,7 +701,7 @@ class AdminApp {
             this.topTitulo.value = meta.titulo || '';
             this.topArtista.value = meta.artista || '';
             this.topMiniatura.value = meta.miniatura || '';
-            this.topThumbPreview.src = meta.miniatura || '/img/djt-logo.jpg';
+            this.topThumbPreview.src = meta.miniatura || '/img/saoko_latino.png';
 
             // Asignamos automáticamente el enlace a su plataforma correspondiente
             if (meta.plataforma_principal === 'youtube') this.topUrlYoutube.value = meta.url_principal;
@@ -773,7 +773,7 @@ class AdminApp {
         this.topTitulo.value = song.titulo || '';
         this.topArtista.value = song.artista || '';
         this.topMiniatura.value = song.miniatura || '';
-        this.topThumbPreview.src = song.miniatura || '/img/djt-logo.jpg';
+        this.topThumbPreview.src = song.miniatura || '/img/saoko_latino.png';
         this.topUrlYoutube.value = song.url_youtube || '';
         this.topUrlYtmusic.value = song.url_ytmusic || '';
         this.topUrlSpotify.value = song.url_spotify || '';
@@ -790,7 +790,7 @@ class AdminApp {
         this.topSongForm.reset();
         this.topSongIdInput.value = '';
         this.topProposalIdInput.value = '';
-        this.topThumbPreview.src = '/img/djt-logo.jpg';
+        this.topThumbPreview.src = '/img/saoko_latino.png';
         this.topSongFormTitle.textContent = 'Agregar Canción al Top 100';
         this.btnSubmitTopSong.textContent = 'Agregar al Top 100';
         this.btnSubmitTopSong.className = 'flex-[2] bg-white text-black font-black uppercase text-xs tracking-wider p-3 rounded active:scale-95 transition-transform';
@@ -841,7 +841,7 @@ class AdminApp {
             li.innerHTML = `
                 <div class="flex items-center gap-3">
                     <a href="${this.escapeHtml(prop.url_principal)}" target="_blank" rel="noopener noreferrer" class="shrink-0" title="${linkTitle}">
-                        <img src="${this.escapeHtml(prop.miniatura || '/img/djt-logo.jpg')}" alt="Cover" loading="lazy" class="w-12 h-12 rounded object-cover bg-black border border-zinc-800">
+                        <img src="${this.escapeHtml(prop.miniatura || '/img/saoko_latino.png')}" alt="Cover" loading="lazy" class="w-12 h-12 rounded object-cover bg-black border border-zinc-800">
                     </a>
                     <div class="flex-1 min-w-0">
                         <a href="${this.escapeHtml(prop.url_principal)}" target="_blank" rel="noopener noreferrer" class="text-xs font-bold text-white hover:text-[#e3bb3e] transition-colors truncate block">${this.escapeHtml(prop.titulo)}</a>
@@ -878,7 +878,7 @@ class AdminApp {
         this.topTitulo.value = prop.titulo || '';
         this.topArtista.value = prop.artista || '';
         this.topMiniatura.value = prop.miniatura || '';
-        this.topThumbPreview.src = prop.miniatura || '/img/djt-logo.jpg';
+        this.topThumbPreview.src = prop.miniatura || '/img/saoko_latino.png';
 
         const isManual = (prop.url_principal || '').includes('/results?search_query=');
         if (prop.plataforma_principal === 'youtube' && !isManual) this.topUrlYoutube.value = prop.url_principal;
@@ -1116,7 +1116,7 @@ class AdminApp {
 
             li.innerHTML = `
                 <input type="checkbox" ${item.selected ? 'checked' : ''} class="bulk-check w-4 h-4 accent-[#e3bb3e] shrink-0">
-                <img src="${this.escapeHtml(item.miniatura || '/img/djt-logo.jpg')}" alt="Cover" loading="lazy" class="w-10 h-10 rounded object-cover bg-black shrink-0 border border-zinc-800">
+                <img src="${this.escapeHtml(item.miniatura || '/img/saoko_latino.png')}" alt="Cover" loading="lazy" class="w-10 h-10 rounded object-cover bg-black shrink-0 border border-zinc-800">
                 <div class="flex-1 min-w-0 flex flex-col gap-1">
                     <input type="text" value="${this.escapeHtml(item.titulo)}" placeholder="Título" class="bulk-title w-full bg-zinc-900 border border-zinc-800 rounded px-2 py-1 text-xs text-white focus:border-[#e3bb3e] outline-none">
                     <div class="flex items-center gap-2">
@@ -1230,7 +1230,7 @@ class AdminApp {
             li.innerHTML = `
                 <span class="w-7 text-center text-xs font-black text-[#e3bb3e] shrink-0">#${song.posicion}</span>
                 <a href="${this.escapeHtml(song.url_principal)}" target="_blank" rel="noopener noreferrer" class="shrink-0">
-                    <img src="${this.escapeHtml(song.miniatura || '/img/djt-logo.jpg')}" alt="Cover" loading="lazy" class="w-11 h-11 rounded object-cover bg-black border border-zinc-800">
+                    <img src="${this.escapeHtml(song.miniatura || '/img/saoko_latino.png')}" alt="Cover" loading="lazy" class="w-11 h-11 rounded object-cover bg-black border border-zinc-800">
                 </a>
                 <div class="flex-1 min-w-0">
                     <h3 class="text-xs font-bold text-white truncate">${this.escapeHtml(song.titulo)}</h3>

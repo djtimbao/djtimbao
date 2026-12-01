@@ -1,7 +1,7 @@
 // Ruta: functions/api/ranking.js
 // Que es: API REST para gestionar el Top 100 de canciones de cada edicion.
 // Responsabilidades:
-// 1. Servir el listado del Top 100 ocultando conteos mientras la votacion siga abierta (UTC-4).
+// 1. Servir el listado del Top 100 ocultando conteos mientras la votacion siga abierta (UTC-4) y proxiar portadas para Canvas.
 // 2. Registrar votos atomicos (1 a 10 canciones, 1 vez por edicion) y propuestas de usuarios por enlace o manual (maximo 3 por edicion).
 // 3. Proveer endpoints de administracion: extraccion de metadata, CRUD individual y por lote, moderacion de propuestas, cierre y auditoria IP.
 
@@ -11,6 +11,13 @@ import { extractMetadata } from '../_shared/metadata.js';
 const DEFAULT_SLUG = 'top-100-2026';
 const TOP_RESULTS_LIMIT = 100;
 const MAX_PROPOSALS_PER_USER = 3;
+const ALLOWED_COVER_HOSTS = new Set([
+    'i.scdn.co',
+    'mosaic.scdn.co',
+    'i.ytimg.com',
+    'img.youtube.com',
+    'lh3.googleusercontent.com'
+]);
 
 function jsonResponse(payload, status = 200) {
     return new Response(JSON.stringify(payload), {
@@ -133,10 +140,46 @@ async function verifyTurnstile(token, ip, env) {
 export async function onRequestGet(context) {
     try {
         const { request, env, data } = context;
-        const db = getDB(env);
         const url = new URL(request.url);
-        const slug = url.searchParams.get('slug') || DEFAULT_SLUG;
         const mode = url.searchParams.get('mode') || 'public';
+
+        // Proxy seguro de portadas oficiales para renderizado limpio en Canvas (sin CORS)
+        if (mode === 'cover') {
+            const rawCover = url.searchParams.get('url') || '';
+            let parsedCover;
+            try {
+                parsedCover = new URL(rawCover);
+            } catch {
+                return new Response('URL invalida', { status: 400 });
+            }
+
+            if (parsedCover.protocol !== 'https:' || !ALLOWED_COVER_HOSTS.has(parsedCover.hostname.toLowerCase())) {
+                return new Response('Dominio de portada no permitido', { status: 403 });
+            }
+
+            const upstream = await fetch(parsedCover.toString(), {
+                headers: { 'User-Agent': 'Mozilla/5.0' }
+            });
+            if (!upstream.ok) {
+                return new Response('No se pudo obtener la portada', { status: 502 });
+            }
+
+            const contentType = upstream.headers.get('content-type') || 'image/jpeg';
+            if (!contentType.startsWith('image/')) {
+                return new Response('Contenido no valido', { status: 400 });
+            }
+
+            return new Response(upstream.body, {
+                status: 200,
+                headers: {
+                    'Content-Type': contentType,
+                    'Cache-Control': 'public, max-age=86400'
+                }
+            });
+        }
+
+        const db = getDB(env);
+        const slug = url.searchParams.get('slug') || DEFAULT_SLUG;
 
         const edition = await getEdition(db, slug);
         if (!edition) {
@@ -237,6 +280,7 @@ export async function onRequestGet(context) {
                     SELECT cancion_id
                     FROM ranking_votos
                     WHERE edicion_id = ? AND usuario_id = ?
+                    ORDER BY id ASC
                 `).bind(edition.id, data.user.google_id).all();
 
                 votedSongIds = (userVotes.results || []).map(v => v.cancion_id);
