@@ -9,7 +9,8 @@ import { getDB } from '../_shared/db.js';
 import { extractMetadata } from '../_shared/metadata.js';
 
 const DEFAULT_SLUG = 'top-100-2026';
-const MAX_SONGS_PER_EDITION = 100;
+const TOP_RESULTS_LIMIT = 100;
+const MAX_PROPOSALS_PER_USER = 3;
 
 function jsonResponse(payload, status = 200) {
     return new Response(JSON.stringify(payload), {
@@ -151,7 +152,7 @@ export async function onRequestGet(context) {
                 return jsonResponse({ success: false, error: 'Acceso denegado.' }, 403);
             }
 
-            const [songsRes, statsRes, anomaliesRes] = await Promise.all([
+            const [songsRes, statsRes, anomaliesRes, proposalsRes] = await Promise.all([
                 db.prepare(`
                     SELECT id, titulo, artista, miniatura, plataforma_principal, url_principal,
                            url_youtube, url_ytmusic, url_spotify, votos_count, fecha_creacion
@@ -173,6 +174,15 @@ export async function onRequestGet(context) {
                     HAVING COUNT(*) >= 3
                     ORDER BY cuentas_misma_ip DESC
                     LIMIT 20
+                `).bind(edition.id).all(),
+                db.prepare(`
+                    SELECT p.id, p.titulo, p.artista, p.miniatura, p.plataforma_principal,
+                           p.url_principal, p.fecha_creacion,
+                           u.nombre AS proponente_nombre, u.email AS proponente_email
+                    FROM ranking_propuestas p
+                    LEFT JOIN usuarios u ON u.google_id = p.usuario_id
+                    WHERE p.edicion_id = ? AND p.estado = 'pendiente'
+                    ORDER BY p.fecha_creacion ASC
                 `).bind(edition.id).all()
             ]);
 
@@ -180,6 +190,7 @@ export async function onRequestGet(context) {
                 ...row,
                 posicion: index + 1
             }));
+            const proposals = proposalsRes.results || [];
 
             return jsonResponse({
                 success: true,
@@ -189,9 +200,11 @@ export async function onRequestGet(context) {
                 stats: {
                     totalCanciones: songs.length,
                     totalParticipantes: statsRes?.total_participantes || 0,
-                    totalVotos: statsRes?.total_votos || 0
+                    totalVotos: statsRes?.total_votos || 0,
+                    totalPropuestasPendientes: proposals.length
                 },
                 anomalies: anomaliesRes.results || [],
+                proposals,
                 songs
             });
         }
@@ -199,14 +212,24 @@ export async function onRequestGet(context) {
         // Estado del usuario autenticado (si existe sesion)
         let hasVoted = false;
         let votedSongIds = [];
+        let proposalsUsed = 0;
 
         if (data.user) {
-            const participant = await db.prepare(`
-                SELECT total_votos, fecha_voto
-                FROM ranking_participantes
-                WHERE edicion_id = ? AND usuario_id = ?
-                LIMIT 1
-            `).bind(edition.id, data.user.google_id).first();
+            const [participant, proposalsCount] = await Promise.all([
+                db.prepare(`
+                    SELECT total_votos, fecha_voto
+                    FROM ranking_participantes
+                    WHERE edicion_id = ? AND usuario_id = ?
+                    LIMIT 1
+                `).bind(edition.id, data.user.google_id).first(),
+                db.prepare(`
+                    SELECT COUNT(*) AS total
+                    FROM ranking_propuestas
+                    WHERE edicion_id = ? AND usuario_id = ?
+                `).bind(edition.id, data.user.google_id).first()
+            ]);
+
+            proposalsUsed = proposalsCount?.total || 0;
 
             if (participant) {
                 hasVoted = true;
@@ -245,14 +268,16 @@ export async function onRequestGet(context) {
                     authenticated: Boolean(data.user),
                     nombre: data.user ? data.user.nombre : null,
                     hasVoted,
-                    votedSongIds
+                    votedSongIds,
+                    proposalsUsed,
+                    maxProposals: MAX_PROPOSALS_PER_USER
                 },
                 totalParticipantes: null,
                 songs: songsRes.results || []
             });
         }
 
-        // Votacion cerrada: resultados oficiales auto-ordenados
+        // Votacion cerrada: resultados oficiales auto-ordenados (Top 100 mas votado)
         const [songsRes, statsRes] = await Promise.all([
             db.prepare(`
                 SELECT id, titulo, artista, miniatura, plataforma_principal, url_principal,
@@ -260,7 +285,8 @@ export async function onRequestGet(context) {
                 FROM ranking_canciones
                 WHERE edicion_id = ?
                 ORDER BY votos_count DESC, id ASC
-            `).bind(edition.id).all(),
+                LIMIT ?
+            `).bind(edition.id, TOP_RESULTS_LIMIT).all(),
             db.prepare(`
                 SELECT COUNT(*) AS total_participantes
                 FROM ranking_participantes
@@ -288,7 +314,9 @@ export async function onRequestGet(context) {
                 authenticated: Boolean(data.user),
                 nombre: data.user ? data.user.nombre : null,
                 hasVoted,
-                votedSongIds
+                votedSongIds,
+                proposalsUsed,
+                maxProposals: MAX_PROPOSALS_PER_USER
             },
             totalParticipantes: statsRes?.total_participantes || 0,
             songs
@@ -448,13 +476,101 @@ export async function onRequestPost(context) {
         }
 
         // --------------------------------------------------------------------
+        // ACCION 2: PROPONER CANCION (Publico autenticado, maximo 3 por edicion)
+        // --------------------------------------------------------------------
+        if (action === 'propose_song') {
+            if (!data.user) {
+                return jsonResponse({ success: false, error: 'Debes iniciar sesion con Google para proponer una cancion.' }, 401);
+            }
+
+            const edition = await getEdition(db, body.slug);
+            if (!edition) {
+                return jsonResponse({ success: false, error: 'Edicion no encontrada.' }, 404);
+            }
+
+            if (isVotingClosed(edition)) {
+                return jsonResponse({ success: false, error: 'La votacion ya cerro. No se reciben mas propuestas.' }, 403);
+            }
+
+            const countRes = await db.prepare(`
+                SELECT COUNT(*) AS total
+                FROM ranking_propuestas
+                WHERE edicion_id = ? AND usuario_id = ?
+            `).bind(edition.id, data.user.google_id).first();
+
+            const proposalsUsed = countRes?.total || 0;
+            if (proposalsUsed >= MAX_PROPOSALS_PER_USER) {
+                return jsonResponse({
+                    success: false,
+                    error: `Ya alcanzaste el maximo de ${MAX_PROPOSALS_PER_USER} canciones propuestas en esta edicion.`
+                }, 400);
+            }
+
+            const cleanUrl = validateTrackUrl(body.url);
+            const meta = await extractMetadata(cleanUrl);
+            const platform = detectPlatformFromUrl(cleanUrl) || meta.plataforma;
+            const titulo = String(meta.titulo || '').trim();
+            const artista = String(meta.artista || 'Desconocido').trim() || 'Desconocido';
+            const huella = generarHuella(titulo, artista);
+
+            if (!titulo || !huella) {
+                return jsonResponse({ success: false, error: 'No se pudo identificar el titulo de la cancion.' }, 400);
+            }
+
+            const [existsInRanking, existsInPending] = await Promise.all([
+                db.prepare(`
+                    SELECT id FROM ranking_canciones
+                    WHERE edicion_id = ? AND huella_unica = ?
+                    LIMIT 1
+                `).bind(edition.id, huella).first(),
+                db.prepare(`
+                    SELECT id FROM ranking_propuestas
+                    WHERE edicion_id = ? AND huella_unica = ? AND estado = 'pendiente'
+                    LIMIT 1
+                `).bind(edition.id, huella).first()
+            ]);
+
+            if (existsInRanking) {
+                return jsonResponse({ success: false, error: 'Esta cancion ya esta disponible en la lista para votar.' }, 409);
+            }
+
+            if (existsInPending) {
+                return jsonResponse({ success: false, error: 'Esta cancion ya fue propuesta y esta pendiente de aprobacion.' }, 409);
+            }
+
+            await db.prepare(`
+                INSERT INTO ranking_propuestas (
+                    edicion_id, usuario_id, titulo, artista, miniatura,
+                    plataforma_principal, url_principal, huella_unica, estado
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pendiente')
+            `).bind(
+                edition.id, data.user.google_id, titulo, artista,
+                meta.miniatura || null, platform, cleanUrl, huella
+            ).run();
+
+            return jsonResponse({
+                success: true,
+                message: 'Propuesta enviada para revision.',
+                proposalsUsed: proposalsUsed + 1,
+                maxProposals: MAX_PROPOSALS_PER_USER,
+                proposal: {
+                    titulo,
+                    artista,
+                    miniatura: meta.miniatura || null,
+                    plataforma_principal: platform
+                }
+            }, 201);
+        }
+
+        // --------------------------------------------------------------------
         // ACCIONES SOLO ADMIN
         // --------------------------------------------------------------------
         if (!data.user || !data.user.isAdmin) {
             return jsonResponse({ success: false, error: 'Acceso denegado.' }, 403);
         }
 
-        // ACCION 2: AUTOCOMPLETAR METADATA DESDE LINK
+        // ACCION 3: AUTOCOMPLETAR METADATA DESDE LINK
         if (action === 'extract') {
             const cleanUrl = validateTrackUrl(body.url);
             const meta = await extractMetadata(cleanUrl);
@@ -473,22 +589,11 @@ export async function onRequestPost(context) {
             });
         }
 
-        // ACCION 3: CREAR CANCION EN EL RANKING
+        // ACCION 4: CREAR CANCION EN EL RANKING (Catalogo abierto, con aprobacion opcional de propuesta)
         if (action === 'create_song') {
             const edition = await getEdition(db, body.slug);
             if (!edition) {
                 return jsonResponse({ success: false, error: 'Edicion no encontrada.' }, 404);
-            }
-
-            const countRow = await db.prepare(`
-                SELECT COUNT(*) AS total FROM ranking_canciones WHERE edicion_id = ?
-            `).bind(edition.id).first();
-
-            if ((countRow?.total || 0) >= MAX_SONGS_PER_EDITION) {
-                return jsonResponse({
-                    success: false,
-                    error: `Esta edicion ya alcanzo el limite de ${MAX_SONGS_PER_EDITION} canciones.`
-                }, 400);
             }
 
             const titulo = String(body.titulo || '').trim();
@@ -515,8 +620,10 @@ export async function onRequestPost(context) {
                 return jsonResponse({ success: false, error: 'Titulo o artista invalido para generar identificador.' }, 400);
             }
 
+            const proposalId = body.proposal_id ? Number(body.proposal_id) : null;
+
             try {
-                const insertRes = await db.prepare(`
+                const insertStmt = db.prepare(`
                     INSERT INTO ranking_canciones (
                         edicion_id, titulo, artista, miniatura,
                         plataforma_principal, url_principal,
@@ -527,8 +634,23 @@ export async function onRequestPost(context) {
                     edition.id, titulo, artista, miniatura,
                     plataformaPrincipal, urlPrincipal,
                     urlYoutube, urlYtmusic, urlSpotify, huella
-                ).run();
+                );
 
+                if (Number.isInteger(proposalId) && proposalId > 0) {
+                    const approveStmt = db.prepare(`
+                        UPDATE ranking_propuestas
+                        SET estado = 'aprobada'
+                        WHERE id = ? AND edicion_id = ?
+                    `).bind(proposalId, edition.id);
+
+                    const results = await db.batch([insertStmt, approveStmt]);
+                    return jsonResponse({
+                        success: true,
+                        id: results[0]?.meta?.last_row_id || null
+                    }, 201);
+                }
+
+                const insertRes = await insertStmt.run();
                 return jsonResponse({
                     success: true,
                     id: insertRes.meta?.last_row_id || null
@@ -539,6 +661,78 @@ export async function onRequestPost(context) {
                 }
                 throw err;
             }
+        }
+
+        // ACCION 5: APROBAR PROPUESTA DIRECTAMENTE
+        if (action === 'approve_proposal') {
+            const proposalId = Number(body.proposal_id);
+            if (!Number.isInteger(proposalId) || proposalId <= 0) {
+                return jsonResponse({ success: false, error: 'ID de propuesta invalido.' }, 400);
+            }
+
+            const proposal = await db.prepare(`
+                SELECT id, edicion_id, titulo, artista, miniatura,
+                       plataforma_principal, url_principal, huella_unica
+                FROM ranking_propuestas
+                WHERE id = ? AND estado = 'pendiente'
+                LIMIT 1
+            `).bind(proposalId).first();
+
+            if (!proposal) {
+                return jsonResponse({ success: false, error: 'Propuesta no encontrada o ya procesada.' }, 404);
+            }
+
+            const urlYoutube = proposal.plataforma_principal === 'youtube' ? proposal.url_principal : null;
+            const urlYtmusic = proposal.plataforma_principal === 'ytmusic' ? proposal.url_principal : null;
+            const urlSpotify = proposal.plataforma_principal === 'spotify' ? proposal.url_principal : null;
+
+            try {
+                await db.batch([
+                    db.prepare(`
+                        INSERT INTO ranking_canciones (
+                            edicion_id, titulo, artista, miniatura,
+                            plataforma_principal, url_principal,
+                            url_youtube, url_ytmusic, url_spotify, huella_unica
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    `).bind(
+                        proposal.edicion_id, proposal.titulo, proposal.artista, proposal.miniatura,
+                        proposal.plataforma_principal, proposal.url_principal,
+                        urlYoutube, urlYtmusic, urlSpotify, proposal.huella_unica
+                    ),
+                    db.prepare(`
+                        UPDATE ranking_propuestas
+                        SET estado = 'aprobada'
+                        WHERE id = ?
+                    `).bind(proposal.id)
+                ]);
+
+                return jsonResponse({ success: true });
+            } catch (err) {
+                if (String(err.message).toLowerCase().includes('unique')) {
+                    return jsonResponse({
+                        success: false,
+                        error: 'Esta cancion ya existe en el ranking. Puedes rechazar la propuesta duplicada.'
+                    }, 409);
+                }
+                throw err;
+            }
+        }
+
+        // ACCION 6: RECHAZAR PROPUESTA
+        if (action === 'reject_proposal') {
+            const proposalId = Number(body.proposal_id);
+            if (!Number.isInteger(proposalId) || proposalId <= 0) {
+                return jsonResponse({ success: false, error: 'ID de propuesta invalido.' }, 400);
+            }
+
+            await db.prepare(`
+                UPDATE ranking_propuestas
+                SET estado = 'rechazada'
+                WHERE id = ? AND estado = 'pendiente'
+            `).bind(proposalId).run();
+
+            return jsonResponse({ success: true });
         }
 
         return jsonResponse({ success: false, error: 'Accion no reconocida.' }, 400);

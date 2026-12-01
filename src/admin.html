@@ -154,8 +154,8 @@
             <!-- Métricas Resumen -->
             <div class="grid grid-cols-3 gap-2">
                 <div class="bg-zinc-900 border border-zinc-800 rounded-xl p-3 text-center">
-                    <p class="text-[9px] font-bold text-zinc-500 uppercase tracking-widest">Canciones</p>
-                    <p id="top-stat-songs" class="text-base font-black text-white mt-1">0 / 100</p>
+                    <p class="text-[9px] font-bold text-zinc-500 uppercase tracking-widest">Nominadas</p>
+                    <p id="top-stat-songs" class="text-base font-black text-white mt-1">0</p>
                 </div>
                 <div class="bg-zinc-900 border border-zinc-800 rounded-xl p-3 text-center">
                     <p class="text-[9px] font-bold text-zinc-500 uppercase tracking-widest">Votantes</p>
@@ -197,6 +197,7 @@
                 <h2 id="top-song-form-title" class="text-xs font-bold text-[#e3bb3e] uppercase tracking-wider mb-4 border-b border-zinc-800 pb-2">Agregar Canción al Top 100</h2>
                 <form id="top-song-form" class="flex flex-col gap-3">
                     <input type="hidden" id="top-song-id">
+                    <input type="hidden" id="top-proposal-id">
 
                     <!-- Link Principal + Botón Autocompletar -->
                     <div class="flex flex-col gap-1">
@@ -242,6 +243,15 @@
                     </div>
                     <p id="top-song-msg" class="text-xs hidden text-center font-medium"></p>
                 </form>
+            </div>
+
+            <!-- Propuestas Pendientes de Usuarios -->
+            <div id="top-proposals-box" class="hidden bg-zinc-900 border border-[#e3bb3e]/40 p-4 rounded-xl">
+                <div class="flex items-center justify-between gap-2 mb-3 border-b border-zinc-800 pb-2">
+                    <h2 class="text-xs font-bold text-[#e3bb3e] uppercase tracking-wider">Propuestas Pendientes</h2>
+                    <span id="top-proposals-count" class="px-2 py-0.5 rounded-full bg-[#e3bb3e] text-black text-[10px] font-black">0</span>
+                </div>
+                <ul id="top-proposals-list" class="flex flex-col gap-2.5"></ul>
             </div>
 
             <!-- Auditoría de Anomalías IP -->

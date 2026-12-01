@@ -60,6 +60,7 @@ class AdminApp {
         this.topSongForm = document.getElementById('top-song-form');
         this.topSongFormTitle = document.getElementById('top-song-form-title');
         this.topSongIdInput = document.getElementById('top-song-id');
+        this.topProposalIdInput = document.getElementById('top-proposal-id');
         this.topUrlPrincipal = document.getElementById('top-url-principal');
         this.btnExtractMeta = document.getElementById('btn-extract-meta');
         this.topMetaStatus = document.getElementById('top-meta-status');
@@ -73,6 +74,10 @@ class AdminApp {
         this.btnCancelTopSong = document.getElementById('btn-cancel-top-song');
         this.btnSubmitTopSong = document.getElementById('btn-submit-top-song');
         this.topSongMsg = document.getElementById('top-song-msg');
+
+        this.topProposalsBox = document.getElementById('top-proposals-box');
+        this.topProposalsCount = document.getElementById('top-proposals-count');
+        this.topProposalsList = document.getElementById('top-proposals-list');
 
         this.topAnomaliesBox = document.getElementById('top-anomalies-box');
         this.topAnomaliesList = document.getElementById('top-anomalies-list');
@@ -562,7 +567,7 @@ class AdminApp {
             }
 
             // Estadísticas y configuración de edición
-            this.topStatSongs.textContent = `${data.stats.totalCanciones} / 100`;
+            this.topStatSongs.textContent = String(data.stats.totalCanciones);
             this.topStatVoters.textContent = String(data.stats.totalParticipantes);
             this.topStatStatus.textContent = data.edition.closed ? 'Cerrado' : 'Abierto';
             this.topStatStatus.className = data.edition.closed
@@ -587,6 +592,7 @@ class AdminApp {
                 this.topAnomaliesList.innerHTML = '';
             }
 
+            this.renderTopProposals(data.proposals || []);
             this.topSongsCache = data.songs || [];
             this.filterTopSongs();
         } catch (error) {
@@ -685,10 +691,12 @@ class AdminApp {
 
     async saveTopSong() {
         const isEditing = this.topSongIdInput.value !== '';
+        const proposalId = this.topProposalIdInput.value !== '' ? Number(this.topProposalIdInput.value) : undefined;
         const payload = {
             action: isEditing ? 'update_song' : 'create_song',
             slug: this.topSlug,
             id: isEditing ? Number(this.topSongIdInput.value) : undefined,
+            proposal_id: !isEditing ? proposalId : undefined,
             titulo: this.topTitulo.value.trim(),
             artista: this.topArtista.value.trim(),
             miniatura: this.topMiniatura.value.trim() || null,
@@ -712,8 +720,13 @@ class AdminApp {
             const data = await res.json();
 
             if (res.ok && data.success) {
+                const msg = isEditing
+                    ? 'Canción actualizada.'
+                    : proposalId
+                        ? 'Propuesta aprobada y agregada al Top 100.'
+                        : 'Canción agregada al Top 100.';
                 this.resetTopSongForm();
-                this.showInlineMsg(this.topSongMsg, isEditing ? 'Canción actualizada.' : 'Canción agregada al Top 100.', 'success');
+                this.showInlineMsg(this.topSongMsg, msg, 'success');
                 this.fetchTop100();
             } else {
                 this.showInlineMsg(this.topSongMsg, data.error || 'Error guardando la canción.', 'error');
@@ -725,6 +738,7 @@ class AdminApp {
     }
 
     loadTopSongIntoForm(song) {
+        this.topProposalIdInput.value = '';
         this.topSongIdInput.value = song.id;
         this.topUrlPrincipal.value = song.url_principal || '';
         this.topTitulo.value = song.titulo || '';
@@ -746,6 +760,7 @@ class AdminApp {
     resetTopSongForm() {
         this.topSongForm.reset();
         this.topSongIdInput.value = '';
+        this.topProposalIdInput.value = '';
         this.topThumbPreview.src = '/img/djt-logo.jpg';
         this.topSongFormTitle.textContent = 'Agregar Canción al Top 100';
         this.btnSubmitTopSong.textContent = 'Agregar al Top 100';
@@ -773,6 +788,120 @@ class AdminApp {
             }
         } catch (error) {
             console.error('Error eliminando canción Top 100:', error);
+        }
+    }
+
+    renderTopProposals(proposals) {
+        if (!proposals || proposals.length === 0) {
+            this.topProposalsBox.classList.add('hidden');
+            this.topProposalsList.innerHTML = '';
+            return;
+        }
+
+        this.topProposalsBox.classList.remove('hidden');
+        this.topProposalsCount.textContent = String(proposals.length);
+        this.topProposalsList.innerHTML = '';
+
+        proposals.forEach(prop => {
+            const li = document.createElement('li');
+            li.className = 'flex flex-col gap-2.5 bg-zinc-950 border border-zinc-800 p-3 rounded-xl';
+            li.innerHTML = `
+                <div class="flex items-center gap-3">
+                    <a href="${this.escapeHtml(prop.url_principal)}" target="_blank" rel="noopener noreferrer" class="shrink-0" title="Escuchar propuesta">
+                        <img src="${this.escapeHtml(prop.miniatura || '/img/djt-logo.jpg')}" alt="Cover" loading="lazy" class="w-12 h-12 rounded object-cover bg-black border border-zinc-800">
+                    </a>
+                    <div class="flex-1 min-w-0">
+                        <a href="${this.escapeHtml(prop.url_principal)}" target="_blank" rel="noopener noreferrer" class="text-xs font-bold text-white hover:text-[#e3bb3e] transition-colors truncate block">${this.escapeHtml(prop.titulo)}</a>
+                        <p class="text-[10px] text-zinc-400 truncate">${this.escapeHtml(prop.artista)}</p>
+                        <p class="text-[9px] text-[#e3bb3e] mt-0.5 truncate">Propuesta por: ${this.escapeHtml(prop.proponente_nombre || prop.proponente_email || 'Usuario')} · ${this.escapeHtml(prop.plataforma_principal).toUpperCase()}</p>
+                    </div>
+                </div>
+                <div class="flex gap-2">
+                    <button type="button" class="btn-approve-prop flex-1 py-2 bg-[#e3bb3e] text-black text-[10px] font-black uppercase tracking-wider rounded active:scale-95 transition-transform">Aprobar</button>
+                    <button type="button" class="btn-edit-prop flex-1 py-2 bg-zinc-800 hover:bg-zinc-700 text-white text-[10px] font-bold uppercase tracking-wider rounded transition-colors">Editar</button>
+                    <button type="button" class="btn-reject-prop px-3 py-2 bg-red-500/10 hover:bg-red-500/20 text-red-400 text-[10px] font-bold uppercase tracking-wider rounded border border-red-900/40 transition-colors">Rechazar</button>
+                </div>
+            `;
+
+            li.querySelector('.btn-approve-prop').addEventListener('click', () => this.approveProposal(prop.id));
+            li.querySelector('.btn-edit-prop').addEventListener('click', () => this.loadProposalIntoForm(prop));
+            li.querySelector('.btn-reject-prop').addEventListener('click', () => {
+                if (confirm(`¿Rechazar la propuesta "${prop.titulo}"?`)) {
+                    this.rejectProposal(prop.id);
+                }
+            });
+
+            this.topProposalsList.appendChild(li);
+        });
+    }
+
+    loadProposalIntoForm(prop) {
+        this.resetTopSongForm();
+        this.topProposalIdInput.value = prop.id;
+        this.topUrlPrincipal.value = prop.url_principal || '';
+        this.topTitulo.value = prop.titulo || '';
+        this.topArtista.value = prop.artista || '';
+        this.topMiniatura.value = prop.miniatura || '';
+        this.topThumbPreview.src = prop.miniatura || '/img/djt-logo.jpg';
+
+        if (prop.plataforma_principal === 'youtube') this.topUrlYoutube.value = prop.url_principal;
+        if (prop.plataforma_principal === 'ytmusic') this.topUrlYtmusic.value = prop.url_principal;
+        if (prop.plataforma_principal === 'spotify') this.topUrlSpotify.value = prop.url_principal;
+
+        this.topSongFormTitle.textContent = 'Revisar y Aprobar Propuesta';
+        this.btnSubmitTopSong.textContent = 'Guardar y Aprobar';
+        this.btnSubmitTopSong.className = 'flex-[2] bg-[#e3bb3e] text-black font-black uppercase text-xs tracking-wider p-3 rounded active:scale-95 transition-transform';
+        this.btnCancelTopSong.classList.remove('hidden');
+
+        this.topSongForm.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
+    async approveProposal(proposalId) {
+        try {
+            const res = await fetch('/api/ranking', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${this.token}`
+                },
+                body: JSON.stringify({ action: 'approve_proposal', proposal_id: proposalId })
+            });
+
+            if (this.handleApiError(res)) return;
+            const data = await res.json();
+
+            if (res.ok && data.success) {
+                this.showInlineMsg(this.topSongMsg, 'Propuesta aprobada y publicada en el Top 100.', 'success');
+                this.fetchTop100();
+            } else {
+                alert(data.error || 'No se pudo aprobar la propuesta.');
+            }
+        } catch (error) {
+            console.error('Error aprobando propuesta:', error);
+            alert('Error de conexión al aprobar la propuesta.');
+        }
+    }
+
+    async rejectProposal(proposalId) {
+        try {
+            const res = await fetch('/api/ranking', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${this.token}`
+                },
+                body: JSON.stringify({ action: 'reject_proposal', proposal_id: proposalId })
+            });
+
+            if (this.handleApiError(res)) return;
+            const data = await res.json();
+
+            if (res.ok && data.success) {
+                if (this.topProposalIdInput.value === String(proposalId)) this.resetTopSongForm();
+                this.fetchTop100();
+            }
+        } catch (error) {
+            console.error('Error rechazando propuesta:', error);
         }
     }
 

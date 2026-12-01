@@ -3,7 +3,7 @@
  * • Que es: Controlador Frontend del sistema de votación y resultados Top 100.
  * • Responsabilidades:
  *   1. Cargar el catálogo de canciones respetando privacidad de conteos antes del cierre UTC-4.
- *   2. Permitir escuchar cada canción desde su enlace original de metadata y gestionar una boleta de 1 a 10 temas.
+ *   2. Permitir escuchar cada canción desde su enlace original, gestionar boleta de 1 a 10 temas y proponer canciones faltantes.
  *   3. Validar identidad Google + Cloudflare Turnstile al votar y mostrar el pantallazo único de resultados parciales.
  */
 
@@ -18,7 +18,14 @@ class RankingApp {
     constructor() {
         this.token = sessionStorage.getItem('djtimbao_jwt') || null;
         this.edition = null;
-        this.userState = { authenticated: false, nombre: null, hasVoted: false, votedSongIds: [] };
+        this.userState = {
+            authenticated: false,
+            nombre: null,
+            hasVoted: false,
+            votedSongIds: [],
+            proposalsUsed: 0,
+            maxProposals: 3
+        };
         this.songs = [];
         this.displaySongs = [];
         this.selectedIds = new Set();
@@ -85,6 +92,20 @@ class RankingApp {
         this.btnCloseSnapshot = document.getElementById('btn-close-snapshot');
         this.btnCloseSnapshotX = document.getElementById('btn-close-snapshot-x');
 
+        // Modal y acceso de propuestas
+        this.proposeCtaBar = document.getElementById('propose-cta-bar');
+        this.btnOpenPropose = document.getElementById('btn-open-propose');
+        this.proposeModal = document.getElementById('propose-modal');
+        this.btnClosePropose = document.getElementById('btn-close-propose');
+        this.proposeQuotaText = document.getElementById('propose-quota-text');
+        this.proposeAuthBox = document.getElementById('propose-auth-box');
+        this.proposeGoogleBtn = document.getElementById('propose-google-btn');
+        this.proposeForm = document.getElementById('propose-form');
+        this.proposeUrlInput = document.getElementById('propose-url');
+        this.btnSubmitPropose = document.getElementById('btn-submit-propose');
+        this.proposeFeedback = document.getElementById('propose-feedback');
+        this.isProposing = false;
+
         this.init();
     }
 
@@ -106,6 +127,10 @@ class RankingApp {
         if (this.btnCloseReview) this.btnCloseReview.innerHTML = ICONS.close;
         if (this.btnCloseLogin) this.btnCloseLogin.innerHTML = ICONS.close;
         if (this.btnCloseSnapshotX) this.btnCloseSnapshotX.innerHTML = ICONS.close;
+        if (this.btnClosePropose) this.btnClosePropose.innerHTML = ICONS.close;
+
+        const plusIcon = document.getElementById('propose-plus-icon');
+        if (plusIcon) plusIcon.innerHTML = ICONS.plus;
 
         const trophy = document.getElementById('snapshot-trophy-icon');
         if (trophy) trophy.innerHTML = ICONS.trophy;
@@ -226,6 +251,9 @@ class RankingApp {
         if (this.quickGoogleBtn && !this.quickGoogleBtn.hasChildNodes()) {
             window.google.accounts.id.renderButton(this.quickGoogleBtn, config);
         }
+        if (this.proposeGoogleBtn && !this.proposeGoogleBtn.hasChildNodes()) {
+            window.google.accounts.id.renderButton(this.proposeGoogleBtn, config);
+        }
     }
 
     async handleGoogleLogin(response) {
@@ -235,6 +263,7 @@ class RankingApp {
         this.closeLoginModal();
 
         const reviewWasOpen = !this.reviewModal.classList.contains('hidden');
+        const proposeWasOpen = !this.proposeModal.classList.contains('hidden');
         await this.fetchRanking();
 
         if (reviewWasOpen) {
@@ -242,6 +271,14 @@ class RankingApp {
                 this.closeReviewModal();
             } else {
                 this.updateReviewModalAuthState();
+            }
+        }
+
+        if (proposeWasOpen) {
+            if (this.edition?.closed) {
+                this.closeProposeModal();
+            } else {
+                this.updateProposeModalState();
             }
         }
     }
@@ -361,6 +398,16 @@ class RankingApp {
 
         this.btnCloseSnapshot.addEventListener('click', () => this.closeSnapshotModal());
         this.btnCloseSnapshotX.addEventListener('click', () => this.closeSnapshotModal());
+
+        this.btnOpenPropose.addEventListener('click', () => this.openProposeModal());
+        this.btnClosePropose.addEventListener('click', () => this.closeProposeModal());
+        this.proposeModal.addEventListener('click', (e) => {
+            if (e.target === this.proposeModal) this.closeProposeModal();
+        });
+        this.proposeForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            this.submitProposal();
+        });
     }
 
     // ==========================================
@@ -389,7 +436,15 @@ class RankingApp {
             }
 
             this.edition = data.edition;
-            this.userState = data.userState || { authenticated: false, nombre: null, hasVoted: false, votedSongIds: [] };
+            this.userState = {
+                authenticated: false,
+                nombre: null,
+                hasVoted: false,
+                votedSongIds: [],
+                proposalsUsed: 0,
+                maxProposals: 3,
+                ...(data.userState || {})
+            };
             this.totalParticipantes = data.totalParticipantes;
             this.songs = data.songs || [];
 
@@ -456,12 +511,14 @@ class RankingApp {
             this.statusLabel.textContent = 'Resultados oficiales';
             this.statusDetail.textContent = `Cierre: ${this.formatUtc4Date(this.edition.fecha_cierre_utc)} · ${this.totalParticipantes ?? 0} votantes`;
             this.countdownBox.classList.add('hidden');
+            this.proposeCtaBar.classList.add('hidden');
         } else {
             this.editionSubtitle.textContent = `Elige entre 1 y ${maxVotos} canciones favoritas. Toca cualquier tema para escucharlo antes de votar.`;
             this.statusIcon.innerHTML = ICONS.clock;
             this.statusLabel.textContent = 'Votación abierta';
             this.statusDetail.textContent = `Cierra el ${this.formatUtc4Date(this.edition.fecha_cierre_utc)}`;
             this.countdownBox.classList.remove('hidden');
+            this.proposeCtaBar.classList.remove('hidden');
         }
 
         // Aviso si el usuario ya votó
@@ -623,7 +680,20 @@ class RankingApp {
         }
 
         if (list.length === 0) {
-            this.songsList.innerHTML = '<p class="text-xs text-zinc-500 text-center py-10">No se encontraron canciones con ese filtro.</p>';
+            if (!isClosed && !this.onlyMyVotes) {
+                this.songsList.innerHTML = `
+                    <li class="flex flex-col items-center gap-3 py-10 text-center">
+                        <p class="text-xs text-zinc-400">No encontramos esa canción en la lista actual.</p>
+                        <button type="button" id="btn-propose-empty" class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#e3bb3e] hover:bg-yellow-400 text-black text-xs font-black uppercase tracking-wider transition-all active:scale-95">
+                            <span class="w-4 h-4 inline-block">${ICONS.plus}</span>
+                            <span>Proponer esta canción</span>
+                        </button>
+                    </li>
+                `;
+                document.getElementById('btn-propose-empty')?.addEventListener('click', () => this.openProposeModal());
+            } else {
+                this.songsList.innerHTML = '<p class="text-xs text-zinc-500 text-center py-10">No se encontraron canciones con ese filtro.</p>';
+            }
             return;
         }
 
@@ -992,6 +1062,144 @@ class RankingApp {
         document.body.classList.remove('overflow-hidden');
         // Borramos el DOM del snapshot para que no quede rastro en memoria visual
         this.snapshotList.innerHTML = '';
+    }
+
+    // ==========================================
+    // MODAL DE PROPUESTA DE CANCIONES
+    // ==========================================
+    openProposeModal() {
+        if (!this.edition || this.edition.closed) return;
+        this.hideProposeFeedback();
+        this.proposeModal.classList.remove('hidden');
+        this.proposeModal.classList.add('flex');
+        document.body.classList.add('overflow-hidden');
+        this.updateProposeModalState();
+    }
+
+    closeProposeModal() {
+        this.proposeModal.classList.add('hidden');
+        this.proposeModal.classList.remove('flex');
+        document.body.classList.remove('overflow-hidden');
+        this.hideProposeFeedback();
+    }
+
+    updateProposeModalState() {
+        const used = this.userState.proposalsUsed || 0;
+        const max = this.userState.maxProposals || 3;
+        const remaining = Math.max(0, max - used);
+
+        if (this.token && this.userState.authenticated) {
+            this.proposeQuotaText.textContent = remaining > 0
+                ? `Te quedan ${remaining} de ${max} propuestas disponibles`
+                : `Ya usaste tus ${max} propuestas de esta edición`;
+
+            this.proposeAuthBox.classList.add('hidden');
+            this.proposeForm.classList.remove('hidden');
+            this.proposeForm.classList.add('flex');
+
+            const locked = remaining === 0 || this.isProposing;
+            this.proposeUrlInput.disabled = locked;
+            this.btnSubmitPropose.disabled = locked;
+            this.btnSubmitPropose.textContent = this.isProposing
+                ? 'Procesando enlace...'
+                : remaining === 0
+                    ? 'Cupo de propuestas completo'
+                    : 'Enviar propuesta';
+        } else {
+            this.proposeQuotaText.textContent = `Máximo ${max} propuestas por usuario`;
+            this.proposeAuthBox.classList.remove('hidden');
+            this.proposeForm.classList.add('hidden');
+            this.proposeForm.classList.remove('flex');
+            this.renderGoogleButtons();
+        }
+    }
+
+    showProposeFeedback(msg, type = 'error') {
+        this.proposeFeedback.textContent = msg;
+        this.proposeFeedback.className = 'text-xs text-center font-medium rounded-lg p-2.5 border block';
+        if (type === 'success') {
+            this.proposeFeedback.classList.add('text-green-400', 'bg-green-950/30', 'border-green-900/50');
+        } else {
+            this.proposeFeedback.classList.add('text-red-400', 'bg-red-950/40', 'border-red-900/50');
+        }
+    }
+
+    hideProposeFeedback() {
+        this.proposeFeedback.textContent = '';
+        this.proposeFeedback.classList.add('hidden');
+    }
+
+    async submitProposal() {
+        if (this.isProposing || !this.token || !this.userState.authenticated) return;
+
+        const url = this.proposeUrlInput.value.trim();
+        if (!url) {
+            this.showProposeFeedback('Pega un enlace válido de Spotify, YouTube o YouTube Music.', 'error');
+            return;
+        }
+
+        const lower = url.toLowerCase();
+        const isSpotify = lower.includes('spotify.com');
+        const isYoutube = lower.includes('youtube.com') || lower.includes('youtu.be');
+
+        if (!isSpotify && !isYoutube) {
+            this.showProposeFeedback('Solo se admiten enlaces de Spotify, YouTube o YouTube Music.', 'error');
+            return;
+        }
+        if (isSpotify && !lower.includes('/track/')) {
+            this.showProposeFeedback('El enlace de Spotify debe ser de una sola canción (/track/).', 'error');
+            return;
+        }
+        if (isYoutube && (lower.includes('list=') || lower.includes('/playlist'))) {
+            this.showProposeFeedback('Envía el enlace de una canción individual, no de una playlist.', 'error');
+            return;
+        }
+
+        this.isProposing = true;
+        this.hideProposeFeedback();
+        this.updateProposeModalState();
+
+        try {
+            const res = await fetch('/api/ranking', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${this.token}`
+                },
+                body: JSON.stringify({
+                    action: 'propose_song',
+                    slug: RANKING_SLUG,
+                    url
+                })
+            });
+
+            const data = await res.json();
+
+            if (res.status === 401) {
+                this.token = null;
+                sessionStorage.removeItem('djtimbao_jwt');
+                this.userState.authenticated = false;
+                this.showProposeFeedback('Tu sesión expiró. Inicia sesión nuevamente con Google.', 'error');
+                this.updateProposeModalState();
+                return;
+            }
+
+            if (!res.ok || !data.success) {
+                this.showProposeFeedback(data.error || 'No se pudo procesar tu propuesta.', 'error');
+                return;
+            }
+
+            this.userState.proposalsUsed = data.proposalsUsed ?? ((this.userState.proposalsUsed || 0) + 1);
+            this.proposeUrlInput.value = '';
+            const label = data.proposal ? `"${data.proposal.titulo}" (${data.proposal.artista})` : 'Tu canción';
+            this.showProposeFeedback(`Propuesta enviada: ${label}. Quedó pendiente de aprobación del DJ.`, 'success');
+        } catch (error) {
+            console.error('Error enviando propuesta:', error);
+            this.showProposeFeedback('Error de conexión. Intenta nuevamente.', 'error');
+        } finally {
+            this.isProposing = false;
+            this.updateProposeModalState();
+        }
     }
 }
 

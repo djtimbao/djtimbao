@@ -110,6 +110,29 @@ CREATE TABLE IF NOT EXISTS ranking_votos (
     UNIQUE(edicion_id, usuario_id, cancion_id)
 );
 
+-- Propuestas de canciones enviadas por usuarios (maximo 3 por usuario y edicion)
+CREATE TABLE IF NOT EXISTS ranking_propuestas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    edicion_id INTEGER NOT NULL,
+    usuario_id TEXT NOT NULL,
+    titulo TEXT NOT NULL,
+    artista TEXT NOT NULL DEFAULT 'Desconocido',
+    miniatura TEXT,
+    plataforma_principal TEXT CHECK(plataforma_principal IN ('youtube', 'ytmusic', 'spotify')) NOT NULL,
+    url_principal TEXT NOT NULL,
+    huella_unica TEXT NOT NULL,
+    estado TEXT CHECK(estado IN ('pendiente', 'aprobada', 'rechazada')) NOT NULL DEFAULT 'pendiente',
+    fecha_creacion DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (edicion_id) REFERENCES ranking_ediciones(id) ON DELETE CASCADE,
+    FOREIGN KEY (usuario_id) REFERENCES usuarios(google_id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_ranking_propuestas_edicion_estado
+    ON ranking_propuestas(edicion_id, estado, fecha_creacion ASC);
+
+CREATE INDEX IF NOT EXISTS idx_ranking_propuestas_usuario
+    ON ranking_propuestas(edicion_id, usuario_id);
+
 -- Edicion inicial 2026 (Cierre: 31/12/2026 23:59:59 UTC-4 => 2027-01-01T03:59:59Z)
 INSERT OR IGNORE INTO ranking_ediciones (slug, titulo, fecha_cierre_utc, max_votos, activo)
 VALUES ('top-100-2026', 'Top 100 - 2026', '2027-01-01T03:59:59Z', 10, 1);
