@@ -1,6 +1,6 @@
 /**
  * • Ruta: src/js/components/ShareCard.js
- * • Que es: Generador nativo en Canvas 2D de la plantilla compartible (1080x1440) para redes sociales.
+ * • Que es: Generador nativo en Canvas 2D de la plantilla compartible (1080x1920) para Historias y redes sociales.
  * • Responsabilidades:
  *   1. Renderizar el fondo amarillo corporativo con trama vectorial de isotipos cortos (LOGO_SHORT_PATH).
  *   2. Dibujar la cabecera del patrocinador (saoko_latino.png), título y las canciones votadas (1 a 10) en orden de elección.
@@ -10,7 +10,7 @@
 import { ASSETS } from '../config/assets.js';
 
 const CANVAS_WIDTH = 1080;
-const CANVAS_HEIGHT = 1440;
+const CANVAS_HEIGHT = 1920;
 const SPONSOR_LOGO_URL = '/img/saoko_latino.png';
 
 function loadImage(src) {
@@ -89,11 +89,11 @@ function drawBackgroundPattern(ctx) {
     // Iluminación radial sutil en el centro
     const grad = ctx.createRadialGradient(
         CANVAS_WIDTH / 2,
-        CANVAS_HEIGHT * 0.42,
-        80,
+        CANVAS_HEIGHT * 0.45,
+        100,
         CANVAS_WIDTH / 2,
-        CANVAS_HEIGHT * 0.42,
-        820
+        CANVAS_HEIGHT * 0.45,
+        1050
     );
     grad.addColorStop(0, 'rgba(255, 250, 224, 0.24)');
     grad.addColorStop(1, 'rgba(227, 187, 62, 0)');
@@ -166,53 +166,53 @@ export async function generateShareCardBlob(songs) {
     });
     const coverImages = await Promise.all(coverPromises);
 
-    // 3. Cabecera: Logo grande del patrocinador Saoko Latino
-    let cursorY = 42;
+    // 3. Cabecera: Logo grande del patrocinador Saoko Latino (con margen superior seguro para Historias)
+    let cursorY = 105;
     if (sponsorLogo && sponsorLogo.naturalWidth > 0 && sponsorLogo.naturalHeight > 0) {
-        const maxLogoW = 420;
-        const maxLogoH = 148;
+        const maxLogoW = 440;
+        const maxLogoH = 165;
         const ratio = Math.min(maxLogoW / sponsorLogo.naturalWidth, maxLogoH / sponsorLogo.naturalHeight);
         const drawW = Math.round(sponsorLogo.naturalWidth * ratio);
         const drawH = Math.round(sponsorLogo.naturalHeight * ratio);
         const drawX = Math.round((CANVAS_WIDTH - drawW) / 2);
         ctx.drawImage(sponsorLogo, drawX, cursorY, drawW, drawH);
-        cursorY += drawH + 22;
+        cursorY += drawH + 28;
     } else {
-        cursorY = 120;
+        cursorY = 180;
     }
 
     // Título genérico en alto contraste
     ctx.fillStyle = '#09090b';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-    ctx.font = '900 38px Montserrat, sans-serif';
-    ctx.fillText('ESTE ES MI TOP 100', CANVAS_WIDTH / 2, cursorY);
-    cursorY += 44;
+    ctx.font = '900 40px Montserrat, sans-serif';
+    ctx.fillText('ESTE ES MI TOP 10', CANVAS_WIDTH / 2, cursorY);
+    cursorY += 46;
     ctx.fillText('DE MÚSICA CUBANA 2026', CANVAS_WIDTH / 2, cursorY);
-    cursorY += 54;
+    cursorY += 58;
 
     // Línea divisoria minimalista
     ctx.fillStyle = '#09090b';
     roundRectPath(ctx, (CANVAS_WIDTH - 140) / 2, cursorY, 140, 5, 3);
     ctx.fill();
-    cursorY += 24;
+    cursorY += 32;
 
     // 4. Lista de canciones elegidas (1 a 10 en orden exacto de clic)
     const listTop = cursorY;
-    const listBottom = 1325;
-    const availableHeight = Math.max(200, listBottom - listTop);
+    const listBottom = 1755;
+    const availableHeight = Math.max(240, listBottom - listTop);
     const count = songs.length;
 
-    const baseGap = count <= 6 ? 16 : 12;
+    const baseGap = count <= 6 ? 20 : 14;
     const rawCardHeight = Math.floor((availableHeight - (count - 1) * baseGap) / Math.max(1, count));
-    const cardHeight = Math.min(116, Math.max(84, rawCardHeight));
-    const gap = count > 1 ? Math.min(20, Math.floor((availableHeight - count * cardHeight) / (count - 1))) : 0;
+    const cardHeight = Math.min(132, Math.max(96, rawCardHeight));
+    const gap = count > 1 ? Math.min(24, Math.floor((availableHeight - count * cardHeight) / (count - 1))) : 0;
     const totalBlockHeight = count * cardHeight + Math.max(0, count - 1) * gap;
     let currentCardY = listTop + Math.max(0, Math.floor((availableHeight - totalBlockHeight) / 2));
 
     const cardX = 64;
     const cardWidth = CANVAS_WIDTH - cardX * 2; // 952px
-    const thumbSize = Math.min(72, cardHeight - 20);
+    const thumbSize = Math.min(82, cardHeight - 22);
 
     songs.forEach((song, idx) => {
         const rankStr = String(idx + 1).padStart(2, '0');
@@ -266,8 +266,8 @@ export async function generateShareCardBlob(songs) {
         currentCardY += cardHeight + gap;
     });
 
-    // 5. Pie de marca (Logo vectorial DJ Timbao + URL)
-    const footerY = 1368;
+    // 5. Pie de marca (Logo vectorial DJ Timbao + URL, con margen inferior seguro para Historias)
+    const footerY = 1815;
     const fullLogoPath = new Path2D(ASSETS.LOGO_PATH);
     const logoScale = 0.042; // ~79px ancho x 36px alto
     const logoW = 1876.19 * logoScale;
