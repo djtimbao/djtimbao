@@ -10,9 +10,12 @@
 
 import { ICONS } from './config/assets.js';
 
+const GOOGLE_CLIENT_ID = '274539249936-hi50mbgmp0a20ldrp0thfvj96o8ulm93.apps.googleusercontent.com';
+
 class AdminApp {
     constructor() {
         this.token = sessionStorage.getItem('djtimbao_admin_jwt') || null;
+        this.gsiInitialized = false;
         
         // Estado Multi-Evento
         this.activeEventId = null;
@@ -22,6 +25,7 @@ class AdminApp {
         this.appSection = document.getElementById('app-section');
         this.authError = document.getElementById('auth-error');
         this.logoutBtn = document.getElementById('logout-btn');
+        this.googleBtnContainer = document.getElementById('admin-google-btn');
 
         // Tabs y Vistas
         this.tabPedidos = document.getElementById('tab-pedidos');
@@ -117,26 +121,67 @@ class AdminApp {
         const iconAnomalies = document.getElementById('icon-anomalies');
         if (iconAnomalies) iconAnomalies.innerHTML = ICONS.alert;
 
-        window.adminHandleGoogleLogin = this.handleAuthResponse.bind(this);
         this.bindEvents();
+        this.waitForGoogleScript();
 
         // Auto-login si hay token
         if (this.token) {
             this.showApp();
             this.loadInitialData();
+        } else {
+            this.saveAuthRedirectContext();
         }
     }
 
     // ==========================================
-    // AUTENTICACIÓN Y ARRANQUE
+    // AUTENTICACIÓN (UX MODE REDIRECT) Y ARRANQUE
     // ==========================================
-    handleAuthResponse(response) {
-        if (response.credential) {
-            this.token = response.credential;
-            sessionStorage.setItem('djtimbao_admin_jwt', this.token);
-            
-            this.showApp();
-            this.loadInitialData(); 
+    saveAuthRedirectContext() {
+        const returnPath = window.location.pathname || '/admin';
+        try {
+            sessionStorage.setItem('djtimbao_auth_return', returnPath);
+            sessionStorage.setItem('djtimbao_auth_storage_key', 'djtimbao_admin_jwt');
+        } catch {}
+        try {
+            localStorage.setItem('djtimbao_auth_return', returnPath);
+            localStorage.setItem('djtimbao_auth_storage_key', 'djtimbao_admin_jwt');
+        } catch {}
+    }
+
+    waitForGoogleScript() {
+        let attempts = 0;
+        const timer = setInterval(() => {
+            attempts += 1;
+            if (window.google?.accounts?.id) {
+                clearInterval(timer);
+                this.initGoogleAuth();
+            } else if (attempts > 60) {
+                clearInterval(timer);
+            }
+        }, 150);
+    }
+
+    initGoogleAuth() {
+        if (this.gsiInitialized || !window.google?.accounts?.id) return;
+        window.google.accounts.id.initialize({
+            client_id: GOOGLE_CLIENT_ID,
+            ux_mode: 'redirect',
+            login_uri: `${window.location.origin}/api/auth/google-callback`,
+            auto_select: false
+        });
+        this.gsiInitialized = true;
+        this.renderGoogleButton();
+    }
+
+    renderGoogleButton() {
+        if (!this.gsiInitialized || !window.google?.accounts?.id) return;
+        if (this.googleBtnContainer && !this.googleBtnContainer.hasChildNodes()) {
+            window.google.accounts.id.renderButton(this.googleBtnContainer, {
+                type: 'standard',
+                theme: 'filled_black',
+                size: 'large',
+                shape: 'rectangular'
+            });
         }
     }
 
@@ -155,10 +200,12 @@ class AdminApp {
     logout() {
         this.token = null;
         sessionStorage.removeItem('djtimbao_admin_jwt');
+        this.saveAuthRedirectContext();
         this.appSection.classList.add('hidden');
         this.appSection.classList.remove('flex');
         this.authSection.classList.remove('hidden');
         this.authError.classList.add('hidden');
+        this.renderGoogleButton();
     }
 
     showApp() {
