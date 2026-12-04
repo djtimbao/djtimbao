@@ -186,7 +186,7 @@ export async function generateShareCardBlob(songs) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     ctx.font = '900 40px Montserrat, sans-serif';
-    ctx.fillText('ESTE ES MI TOP 100', CANVAS_WIDTH / 2, cursorY);
+    ctx.fillText('ESTE ES MI TOP 10', CANVAS_WIDTH / 2, cursorY);
     cursorY += 46;
     ctx.fillText('DE MÚSICA CUBANA 2026', CANVAS_WIDTH / 2, cursorY);
     cursorY += 58;
