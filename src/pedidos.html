@@ -13,16 +13,6 @@
     <!-- CSS Compilado de Tailwind -->
     <link href="/css/output.css" rel="stylesheet">
     
-    <!-- Proxy para evitar la condición de carrera de GSI -->
-    <script>
-    window.handleGoogleLogin = function(response) {
-        window.pendingGoogleResponse = response;
-        if (typeof window.appHandleGoogleLogin === 'function') {
-            window.appHandleGoogleLogin(response);
-        }
-    };
-    </script>
-
     <!-- Script Oficial de Google Identity Services -->
     <script src="https://accounts.google.com/gsi/client" async defer></script>
 
@@ -51,13 +41,8 @@
         <section id="auth-section" class="flex flex-col items-center justify-center py-10">
             <p class="text-sm text-zinc-400 text-center mb-6">Inicia sesión para pedir tu tema y armar la fiesta.</p>
             
-            <!-- Contenedor nativo de Google. -->
-            <div id="g_id_onload"
-                 data-client_id="274539249936-hi50mbgmp0a20ldrp0thfvj96o8ulm93.apps.googleusercontent.com"
-                 data-callback="handleGoogleLogin"
-                 data-auto_prompt="false">
-            </div>
-            <div class="g_id_signin" data-type="standard" data-theme="filled_black" data-size="large" data-shape="rectangular"></div>
+            <!-- Contenedor del boton de Google renderizado en modo redirect -->
+            <div id="pedidos-google-btn" class="flex justify-center"></div>
         </section>
 
         <!-- ========================================== -->

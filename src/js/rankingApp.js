@@ -271,11 +271,67 @@ class RankingApp {
         }, 150);
     }
 
+    saveAuthRedirectContext(modalName = '') {
+        const returnPath = `${window.location.pathname}${window.location.search}`;
+        try {
+            sessionStorage.setItem('djtimbao_auth_return', returnPath);
+            sessionStorage.setItem('djtimbao_auth_storage_key', 'djtimbao_jwt');
+            if (modalName) {
+                sessionStorage.setItem('djtimbao_auth_modal', modalName);
+            } else {
+                sessionStorage.removeItem('djtimbao_auth_modal');
+            }
+        } catch {
+            // Ignorar si sessionStorage esta restringido
+        }
+        try {
+            localStorage.setItem('djtimbao_auth_return', returnPath);
+            localStorage.setItem('djtimbao_auth_storage_key', 'djtimbao_jwt');
+            if (modalName) {
+                localStorage.setItem('djtimbao_auth_modal', modalName);
+            } else {
+                localStorage.removeItem('djtimbao_auth_modal');
+            }
+        } catch {
+            // Ignorar si localStorage esta restringido
+        }
+    }
+
+    clearPendingAuthModal() {
+        try { sessionStorage.removeItem('djtimbao_auth_modal'); } catch {}
+        try { localStorage.removeItem('djtimbao_auth_modal'); } catch {}
+    }
+
+    consumePendingAuthModal() {
+        let pending = '';
+        try {
+            pending = sessionStorage.getItem('djtimbao_auth_modal') || '';
+            sessionStorage.removeItem('djtimbao_auth_modal');
+        } catch {}
+        try {
+            if (!pending) pending = localStorage.getItem('djtimbao_auth_modal') || '';
+            localStorage.removeItem('djtimbao_auth_modal');
+        } catch {}
+        return pending;
+    }
+
+    restorePendingAuthModal() {
+        const pendingModal = this.consumePendingAuthModal();
+        if (!pendingModal || !this.userState.authenticated) return;
+
+        if (pendingModal === 'review' && this.canVoteNow() && this.selectedIds.size > 0) {
+            this.openReviewModal();
+        } else if (pendingModal === 'propose' && !this.edition?.closed) {
+            this.openProposeModal();
+        }
+    }
+
     initGoogleAuth() {
         if (this.gsiInitialized || !window.google?.accounts?.id) return;
         window.google.accounts.id.initialize({
             client_id: GOOGLE_CLIENT_ID,
-            callback: (response) => this.handleGoogleLogin(response),
+            ux_mode: 'redirect',
+            login_uri: `${window.location.origin}/api/auth/google-callback`,
             auto_select: false
         });
         this.gsiInitialized = true;
@@ -301,33 +357,6 @@ class RankingApp {
         }
         if (this.proposeGoogleBtn && !this.proposeGoogleBtn.hasChildNodes()) {
             window.google.accounts.id.renderButton(this.proposeGoogleBtn, config);
-        }
-    }
-
-    async handleGoogleLogin(response) {
-        if (!response?.credential) return;
-        this.token = response.credential;
-        sessionStorage.setItem('djtimbao_jwt', this.token);
-        this.closeLoginModal();
-
-        const reviewWasOpen = !this.reviewModal.classList.contains('hidden');
-        const proposeWasOpen = !this.proposeModal.classList.contains('hidden');
-        await this.fetchRanking();
-
-        if (reviewWasOpen) {
-            if (this.userState.hasVoted || this.edition?.closed) {
-                this.closeReviewModal();
-            } else {
-                this.updateReviewModalAuthState();
-            }
-        }
-
-        if (proposeWasOpen) {
-            if (this.edition?.closed) {
-                this.closeProposeModal();
-            } else {
-                this.updateProposeModalState();
-            }
         }
     }
 
@@ -531,6 +560,7 @@ class RankingApp {
             this.renderSongs();
             this.updateBallotBar();
             this.startCountdown();
+            this.restorePendingAuthModal();
         } catch (error) {
             console.error('Error cargando ranking:', error);
             this.songsList.innerHTML = '<p class="text-xs text-red-400 text-center py-8">Error de conexión. Intenta recargar la página.</p>';
@@ -986,9 +1016,11 @@ class RankingApp {
         this.reviewModal.classList.remove('flex');
         document.body.classList.remove('overflow-hidden');
         this.hideReviewError();
+        this.clearPendingAuthModal();
     }
 
     openLoginModal() {
+        this.saveAuthRedirectContext('login');
         this.loginModal.classList.remove('hidden');
         this.loginModal.classList.add('flex');
         this.renderGoogleButtons();
@@ -997,6 +1029,7 @@ class RankingApp {
     closeLoginModal() {
         this.loginModal.classList.add('hidden');
         this.loginModal.classList.remove('flex');
+        this.clearPendingAuthModal();
     }
 
     renderReviewList() {
@@ -1044,6 +1077,7 @@ class RankingApp {
             this.reviewTurnstileBox.classList.remove('hidden');
             this.mountTurnstile();
         } else {
+            this.saveAuthRedirectContext('review');
             this.reviewAuthBox.classList.remove('hidden');
             this.reviewTurnstileBox.classList.add('hidden');
             this.renderGoogleButtons();
@@ -1210,6 +1244,7 @@ class RankingApp {
         this.proposeModal.classList.remove('flex');
         document.body.classList.remove('overflow-hidden');
         this.hideProposeFeedback();
+        this.clearPendingAuthModal();
     }
 
     setProposeMode(mode) {
@@ -1261,6 +1296,7 @@ class RankingApp {
                     ? 'Cupo de propuestas completo'
                     : 'Enviar propuesta';
         } else {
+            this.saveAuthRedirectContext('propose');
             this.proposeQuotaText.textContent = `Máximo ${max} propuestas por usuario`;
             this.proposeAuthBox.classList.remove('hidden');
             this.proposeForm.classList.add('hidden');

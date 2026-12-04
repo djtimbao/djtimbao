@@ -9,10 +9,14 @@
 
 import { ICONS } from './config/assets.js';
 
+const GOOGLE_CLIENT_ID = '274539249936-hi50mbgmp0a20ldrp0thfvj96o8ulm93.apps.googleusercontent.com';
+
 class PedidosApp {
     constructor() {
         this.token = sessionStorage.getItem('djtimbao_jwt') || null;
-        this.isAdmin = false; 
+        this.isAdmin = false;
+        this.gsiInitialized = false;
+        this.googleBtnContainer = document.getElementById('pedidos-google-btn'); 
 
         // Parámetros de Ruta (Routing)
         const urlParams = new URLSearchParams(window.location.search);
@@ -66,8 +70,8 @@ class PedidosApp {
             headerLogo.innerHTML = ICONS.djTimbaoLogo;
         }
 
-        window.appHandleGoogleLogin = this.handleAuthResponse.bind(this);
         this.bindEvents();
+        this.waitForGoogleScript();
         this.tabManual.click(); // Por defecto manual
         
         // MOTOR DE ENRUTAMIENTO: Evalúa el estado del JWT y de la URL
@@ -80,7 +84,9 @@ class PedidosApp {
     routeView() {
         // Regla 1: Sin token, todos al Auth.
         if (!this.token) {
+            this.saveAuthRedirectContext();
             this.showView(this.authSection);
+            this.renderGoogleButton();
             return;
         }
 
@@ -106,15 +112,54 @@ class PedidosApp {
     }
 
     // ==========================================
-    // 1. AUTENTICACIÓN
+    // 1. AUTENTICACIÓN (UX MODE REDIRECT)
     // ==========================================
-    handleAuthResponse(response) {
-        if (response.credential) {
-            this.token = response.credential;
-            sessionStorage.setItem('djtimbao_jwt', this.token);
-            
-            // Re-evaluar la ruta (Irá al Lobby si no hay URL parametrizada)
-            this.routeView(); 
+    saveAuthRedirectContext() {
+        const returnPath = `${window.location.pathname}${window.location.search}`;
+        try {
+            sessionStorage.setItem('djtimbao_auth_return', returnPath);
+            sessionStorage.setItem('djtimbao_auth_storage_key', 'djtimbao_jwt');
+        } catch {}
+        try {
+            localStorage.setItem('djtimbao_auth_return', returnPath);
+            localStorage.setItem('djtimbao_auth_storage_key', 'djtimbao_jwt');
+        } catch {}
+    }
+
+    waitForGoogleScript() {
+        let attempts = 0;
+        const timer = setInterval(() => {
+            attempts += 1;
+            if (window.google?.accounts?.id) {
+                clearInterval(timer);
+                this.initGoogleAuth();
+            } else if (attempts > 60) {
+                clearInterval(timer);
+            }
+        }, 150);
+    }
+
+    initGoogleAuth() {
+        if (this.gsiInitialized || !window.google?.accounts?.id) return;
+        window.google.accounts.id.initialize({
+            client_id: GOOGLE_CLIENT_ID,
+            ux_mode: 'redirect',
+            login_uri: `${window.location.origin}/api/auth/google-callback`,
+            auto_select: false
+        });
+        this.gsiInitialized = true;
+        this.renderGoogleButton();
+    }
+
+    renderGoogleButton() {
+        if (!this.gsiInitialized || !window.google?.accounts?.id) return;
+        if (this.googleBtnContainer && !this.googleBtnContainer.hasChildNodes()) {
+            window.google.accounts.id.renderButton(this.googleBtnContainer, {
+                type: 'standard',
+                theme: 'filled_black',
+                size: 'large',
+                shape: 'rectangular'
+            });
         }
     }
 
