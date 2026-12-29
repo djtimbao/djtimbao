@@ -9,6 +9,7 @@
  */
 
 import { ICONS } from './config/assets.js';
+import { RESULTS_FLYER_FORMATS, RESULTS_FLYER_PRESETS, generateResultsFlyerBlob } from './components/ShareCard.js';
 
 const GOOGLE_CLIENT_ID = '274539249936-hi50mbgmp0a20ldrp0thfvj96o8ulm93.apps.googleusercontent.com';
 
@@ -52,6 +53,27 @@ class AdminApp {
         // Módulo Top 100
         this.topSlug = 'top-100-2026';
         this.topSongsCache = [];
+        this.topEditionClosed = false;
+        this.topTotalVoters = 0;
+
+        // Flyers oficiales de resultados (solo cuando cierra la votación)
+        this.topFlyersBox = document.getElementById('top-flyers-box');
+        this.btnFlyerFmtStory = document.getElementById('btn-flyer-fmt-story');
+        this.btnFlyerFmtFeed = document.getElementById('btn-flyer-fmt-feed');
+        this.flyerPresetBtns = document.querySelectorAll('.btn-flyer-preset');
+        this.topFlyersLoading = document.getElementById('top-flyers-loading');
+        this.topFlyersPreview = document.getElementById('top-flyers-preview');
+        this.topFlyersMsg = document.getElementById('top-flyers-msg');
+        this.btnDownloadFlyerOne = document.getElementById('btn-download-flyer-one');
+        this.btnDownloadFlyerAll = document.getElementById('btn-download-flyer-all');
+        this.labelDownloadFlyerAll = document.getElementById('label-download-flyer-all');
+        this.flyerFormat = 'story';
+        this.activeFlyerPresetId = 'top10';
+        this.currentFlyerBlob = null;
+        this.currentFlyerUrl = null;
+        this.flyerRenderSeq = 0;
+        this.isDownloadingAllFlyers = false;
+
         this.topStatSongs = document.getElementById('top-stat-songs');
         this.topStatVoters = document.getElementById('top-stat-voters');
         this.topStatStatus = document.getElementById('top-stat-status');
@@ -120,6 +142,12 @@ class AdminApp {
         if (iconExtract) iconExtract.innerHTML = ICONS.spark;
         const iconAnomalies = document.getElementById('icon-anomalies');
         if (iconAnomalies) iconAnomalies.innerHTML = ICONS.alert;
+        const iconFlyersTrophy = document.getElementById('icon-flyers-trophy');
+        if (iconFlyersTrophy) iconFlyersTrophy.innerHTML = ICONS.trophy;
+        const iconFlyerDlOne = document.getElementById('icon-flyer-dl-one');
+        if (iconFlyerDlOne) iconFlyerDlOne.innerHTML = ICONS.download;
+        const iconFlyerDlAll = document.getElementById('icon-flyer-dl-all');
+        if (iconFlyerDlAll) iconFlyerDlAll.innerHTML = ICONS.download;
 
         this.bindEvents();
         this.waitForGoogleScript();
@@ -292,6 +320,15 @@ class AdminApp {
         });
         this.btnBulkClear.addEventListener('click', () => this.clearBulkState());
         this.btnBulkSave.addEventListener('click', () => this.saveBulkSongs());
+
+        // Eventos Flyers Oficiales de Resultados
+        this.btnFlyerFmtStory?.addEventListener('click', () => this.setFlyerFormat('story'));
+        this.btnFlyerFmtFeed?.addEventListener('click', () => this.setFlyerFormat('feed'));
+        this.flyerPresetBtns.forEach(btn => {
+            btn.addEventListener('click', () => this.setActiveFlyerPreset(btn.dataset.flyerId));
+        });
+        this.btnDownloadFlyerOne?.addEventListener('click', () => this.downloadCurrentFlyer());
+        this.btnDownloadFlyerAll?.addEventListener('click', () => this.downloadAllFlyers());
     }
 
     switchSection(activeTab, activeView) {
@@ -672,9 +709,12 @@ class AdminApp {
                 this.topAnomaliesList.innerHTML = '';
             }
 
+            this.topEditionClosed = Boolean(data.edition.closed);
+            this.topTotalVoters = Number(data.stats.totalParticipantes) || 0;
             this.renderTopProposals(data.proposals || []);
             this.topSongsCache = data.songs || [];
             this.filterTopSongs();
+            this.updateTopFlyersPanel();
         } catch (error) {
             console.error('Error cargando Top 100:', error);
             this.topSongsList.innerHTML = '<p class="text-xs text-red-400 py-3 text-center">Error de conexión al cargar el Top 100.</p>';
@@ -1312,6 +1352,197 @@ class AdminApp {
 
             this.topSongsList.appendChild(li);
         });
+    }
+
+    // ==========================================
+    // FLYERS OFICIALES DE RESULTADOS (SOLO ADMIN AL CERRAR)
+    // ==========================================
+    updateTopFlyersPanel() {
+        if (!this.topFlyersBox) return;
+
+        if (!this.topEditionClosed || this.topSongsCache.length === 0) {
+            this.topFlyersBox.classList.add('hidden');
+            this.topFlyersBox.classList.remove('flex');
+            this.clearFlyerPreviewObject();
+            return;
+        }
+
+        this.topFlyersBox.classList.remove('hidden');
+        this.topFlyersBox.classList.add('flex');
+        this.updateFlyerControlsUI();
+        this.renderActiveFlyerPreview();
+    }
+
+    clearFlyerPreviewObject() {
+        if (this.currentFlyerUrl) {
+            URL.revokeObjectURL(this.currentFlyerUrl);
+            this.currentFlyerUrl = null;
+        }
+        this.currentFlyerBlob = null;
+        if (this.topFlyersPreview) this.topFlyersPreview.src = '';
+    }
+
+    setFlyerFormat(format) {
+        if (this.isDownloadingAllFlyers) return;
+        const nextFormat = format === 'feed' ? 'feed' : 'story';
+        if (this.flyerFormat === nextFormat) return;
+        this.flyerFormat = nextFormat;
+        this.updateFlyerControlsUI();
+        this.renderActiveFlyerPreview();
+    }
+
+    setActiveFlyerPreset(presetId) {
+        if (this.isDownloadingAllFlyers) return;
+        const exists = RESULTS_FLYER_PRESETS.some(p => p.id === presetId);
+        if (!exists || this.activeFlyerPresetId === presetId) return;
+        this.activeFlyerPresetId = presetId;
+        this.updateFlyerControlsUI();
+        this.renderActiveFlyerPreview();
+    }
+
+    updateFlyerControlsUI() {
+        const activeFmt = 'flex-1 py-2 text-[10px] font-black uppercase tracking-wider rounded bg-[#e3bb3e] text-black transition-all';
+        const inactiveFmt = 'flex-1 py-2 text-[10px] font-black uppercase tracking-wider rounded text-zinc-400 hover:text-white transition-all';
+
+        if (this.btnFlyerFmtStory) {
+            this.btnFlyerFmtStory.className = this.flyerFormat === 'story' ? activeFmt : inactiveFmt;
+        }
+        if (this.btnFlyerFmtFeed) {
+            this.btnFlyerFmtFeed.className = this.flyerFormat === 'feed' ? activeFmt : inactiveFmt;
+        }
+
+        this.flyerPresetBtns.forEach(btn => {
+            const preset = RESULTS_FLYER_PRESETS.find(p => p.id === btn.dataset.flyerId);
+            const hasSongs = Boolean(preset && this.topSongsCache.length >= preset.startRank);
+            const isActive = btn.dataset.flyerId === this.activeFlyerPresetId;
+            btn.disabled = !hasSongs || this.isDownloadingAllFlyers;
+            btn.className = isActive
+                ? 'btn-flyer-preset py-2 px-2 rounded-lg text-[10px] font-black uppercase tracking-wider bg-[#e3bb3e] text-black transition-all disabled:opacity-40'
+                : 'btn-flyer-preset py-2 px-2 rounded-lg text-[10px] font-bold uppercase tracking-wider bg-zinc-950 text-zinc-400 border border-zinc-800 hover:text-white transition-all disabled:opacity-40';
+        });
+
+        if (this.topFlyersPreview) {
+            this.topFlyersPreview.classList.remove('aspect-[9/16]', 'aspect-[4/5]', 'max-w-[230px]', 'max-w-[270px]');
+            if (this.flyerFormat === 'feed') {
+                this.topFlyersPreview.classList.add('aspect-[4/5]', 'max-w-[270px]');
+            } else {
+                this.topFlyersPreview.classList.add('aspect-[9/16]', 'max-w-[230px]');
+            }
+        }
+    }
+
+    async renderActiveFlyerPreview() {
+        if (!this.topEditionClosed || this.topSongsCache.length === 0) return;
+
+        const preset = RESULTS_FLYER_PRESETS.find(p => p.id === this.activeFlyerPresetId) || RESULTS_FLYER_PRESETS[0];
+        const seq = ++this.flyerRenderSeq;
+
+        this.clearFlyerPreviewObject();
+        this.topFlyersLoading.classList.remove('hidden');
+        this.topFlyersLoading.classList.add('flex');
+        this.topFlyersPreview.classList.add('hidden');
+        this.topFlyersMsg.classList.add('hidden');
+        this.btnDownloadFlyerOne.disabled = true;
+        this.btnDownloadFlyerAll.disabled = true;
+
+        try {
+            const blob = await generateResultsFlyerBlob({
+                songs: this.topSongsCache,
+                preset,
+                format: this.flyerFormat,
+                totalVoters: this.topTotalVoters
+            });
+
+            if (seq !== this.flyerRenderSeq) return;
+
+            this.currentFlyerBlob = blob;
+            this.currentFlyerUrl = URL.createObjectURL(blob);
+            this.topFlyersPreview.src = this.currentFlyerUrl;
+            this.topFlyersLoading.classList.add('hidden');
+            this.topFlyersLoading.classList.remove('flex');
+            this.topFlyersPreview.classList.remove('hidden');
+            this.btnDownloadFlyerOne.disabled = false;
+            this.btnDownloadFlyerAll.disabled = false;
+        } catch (error) {
+            if (seq !== this.flyerRenderSeq) return;
+            console.error('Error generando flyer de resultados:', error);
+            this.topFlyersLoading.classList.add('hidden');
+            this.topFlyersLoading.classList.remove('flex');
+            this.topFlyersMsg.textContent = error.message || 'No se pudo generar el flyer.';
+            this.topFlyersMsg.className = 'text-xs text-red-400 text-center font-medium mt-2 block';
+            this.btnDownloadFlyerAll.disabled = false;
+        }
+    }
+
+    triggerBlobDownload(blob, filename) {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 2500);
+    }
+
+    downloadCurrentFlyer() {
+        if (!this.currentFlyerBlob || this.isDownloadingAllFlyers) return;
+        const preset = RESULTS_FLYER_PRESETS.find(p => p.id === this.activeFlyerPresetId) || RESULTS_FLYER_PRESETS[0];
+        const fmt = RESULTS_FLYER_FORMATS[this.flyerFormat] || RESULTS_FLYER_FORMATS.story;
+        const filename = `${preset.filePrefix}_${fmt.width}x${fmt.height}.png`;
+        this.triggerBlobDownload(this.currentFlyerBlob, filename);
+    }
+
+    async downloadAllFlyers() {
+        if (this.isDownloadingAllFlyers || !this.topEditionClosed || this.topSongsCache.length === 0) return;
+
+        const fmt = RESULTS_FLYER_FORMATS[this.flyerFormat] || RESULTS_FLYER_FORMATS.story;
+        const availablePresets = RESULTS_FLYER_PRESETS.filter(p => this.topSongsCache.length >= p.startRank);
+        if (availablePresets.length === 0) return;
+
+        this.isDownloadingAllFlyers = true;
+        this.btnDownloadFlyerOne.disabled = true;
+        this.btnDownloadFlyerAll.disabled = true;
+        this.updateFlyerControlsUI();
+        this.topFlyersMsg.classList.add('hidden');
+
+        try {
+            for (let i = 0; i < availablePresets.length; i += 1) {
+                const preset = availablePresets[i];
+                if (this.labelDownloadFlyerAll) {
+                    this.labelDownloadFlyerAll.textContent = `Generando ${i + 1}/${availablePresets.length}...`;
+                }
+
+                const blob = await generateResultsFlyerBlob({
+                    songs: this.topSongsCache,
+                    preset,
+                    format: this.flyerFormat,
+                    totalVoters: this.topTotalVoters
+                });
+
+                const filename = `${preset.filePrefix}_${fmt.width}x${fmt.height}.png`;
+                this.triggerBlobDownload(blob, filename);
+
+                if (i < availablePresets.length - 1) {
+                    await new Promise(resolve => setTimeout(resolve, 350));
+                }
+            }
+
+            this.topFlyersMsg.textContent = `${availablePresets.length} flyers descargados en formato ${fmt.width} × ${fmt.height}.`;
+            this.topFlyersMsg.className = 'text-xs text-green-400 text-center font-medium mt-2 block';
+        } catch (error) {
+            console.error('Error descargando lote de flyers:', error);
+            this.topFlyersMsg.textContent = 'Ocurrió un error descargando el lote de flyers.';
+            this.topFlyersMsg.className = 'text-xs text-red-400 text-center font-medium mt-2 block';
+        } finally {
+            this.isDownloadingAllFlyers = false;
+            if (this.labelDownloadFlyerAll) {
+                this.labelDownloadFlyerAll.textContent = 'Descargar los 6 flyers';
+            }
+            this.btnDownloadFlyerOne.disabled = !this.currentFlyerBlob;
+            this.btnDownloadFlyerAll.disabled = false;
+            this.updateFlyerControlsUI();
+        }
     }
 }
 
