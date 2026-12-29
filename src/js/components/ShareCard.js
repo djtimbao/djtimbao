@@ -493,7 +493,7 @@ export async function generateResultsFlyerBlob({ songs = [], preset, format = 's
         const titleSize = isFeed ? 36 : 42;
         const subSize = isFeed ? 34 : 40;
         ctx.font = `900 ${titleSize}px Montserrat, sans-serif`;
-        ctx.fillText('TOP 10 OFICIAL', width / 2, cursorY);
+        ctx.fillText('TOP 100', width / 2, cursorY);
         cursorY += titleSize + 6;
 
         ctx.font = `900 ${subSize}px Montserrat, sans-serif`;
